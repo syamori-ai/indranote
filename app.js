@@ -220,7 +220,11 @@ function doAction(a) {
   if (a === 'br') { insertBreak(); return; }
   const id = focusId; const it = items.get(id); if (!it) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
-  if (a === 'detail') { flushText(id); document.activeElement && document.activeElement.blur(); openSheet(id); return; }
+  if (a === 'del') { // the row and its children go to the trash; can be undone
+    flushText(id); const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1] || vis[vis.indexOf(id) + 1] || null;
+    act(() => trashTree(id)); focusId = prevId; focusOff = null; render();
+    toast('ゴミ箱へ移しました', '元に戻す', undo); return;
+  }
   act(() => {
     flushText(id);
     const sib = siblingsOf(it); const i = sib.findIndex(x => x.id === id);
@@ -274,34 +278,7 @@ for (const b of document.querySelectorAll('#tb button')) {
   b.addEventListener('click', () => doAction(b.dataset.a));
 }
 
-// ---------- detail sheet ----------
-let sheetId = null;
-function openSheet(id) {
-  const it = items.get(id); sheetId = id;
-  $('#fTitle').value = it.title; $('#fStatus').value = it.status; $('#fDue').value = it.due;
-  $('#sheet').classList.add('on');
-}
-function closeSheet() { $('#sheet').classList.remove('on'); sheetId = null; }
-$('#fClose').onclick = closeSheet;
-$('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
-$('#fSave').onclick = () => {
-  const it = items.get(sheetId); const due = $('#fDue').value;
-  if (due && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(due)) { toast('日付の形が正しくありません'); return; }
-  act(() => {
-    touch(it); const prevStatus = it.status;
-    it.title = $('#fTitle').value; it.status = $('#fStatus').value; it.due = due;
-    if (it.status !== prevStatus) { if (it.status === '' ) it.check = ''; else if (it.status !== '完了' && it.check === '済') it.check = '未'; if (it.status === '進行中') it.startedAt = nowIso(); }
-    applyRules(it); save(it);
-  });
-  closeSheet(); render();
-};
-$('#fZoom').onclick = () => { const id = sheetId; closeSheet(); location.hash = encodeURIComponent(id); };
-$('#fTrash').onclick = () => {
-  const id = sheetId; const n = countDesc(id);
-  if (n && !confirm('子の項目 ' + n + ' 件もいっしょにゴミ箱へ移します。よろしいですか？')) return;
-  act(() => trashTree(id)); closeSheet(); render();
-  toast('ゴミ箱へ移しました', '元に戻す', undo);
-};
+// ---------- trash ----------
 function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
 window.addEventListener('hashchange', () => { root = decodeURIComponent(location.hash.slice(1)) || ''; focusId = null; render(); });
