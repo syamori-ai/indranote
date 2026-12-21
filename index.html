@@ -44,6 +44,18 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #tb button small{display:block;font-size:9px;line-height:1;color:#777}
 .calw{position:relative;flex:none}
 .calw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px}
+.lnk{color:var(--acc);border-bottom:1px solid #9cb9d8;cursor:pointer}
+.emb{background:#eef2f7;border-radius:4px;padding:0 3px;cursor:pointer}
+#picker{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;z-index:30}
+#picker.on{display:block}
+#picker>div{position:absolute;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);max-height:60vh;background:#fff;border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+#picker .hd{display:flex;align-items:center;padding:8px 10px;gap:8px;border-bottom:1px solid var(--line)}
+#picker .hd b{flex:1;font-size:14px}
+#picker input{font:inherit;font-size:16px;margin:8px 10px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+#picker ul{list-style:none;margin:0;padding:0 0 8px;overflow:auto}
+#picker li{padding:8px 12px;border-top:1px solid #f0f0f0}
+#picker li small{color:var(--sub)}
+#picker li.none{color:var(--sub)}
 #kb{border-left:1px solid #ddd!important}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px);background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
 #login{padding:40px 20px;text-align:center}
@@ -65,10 +77,13 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 <button data-a="undo" title="取り消し">↺<small>取消</small></button>
 <button data-a="redo" title="やり直し">↻<small>やり直し</small></button>
 <span class="calw"><button tabindex="-1" title="期日">📅<small>期日</small></button><input id="dueIn" type="date" aria-label="期日"></span>
+<button data-a="lnk" title="リンク">[ ]<small>リンク</small></button>
+<button data-a="emb" title="参照">( )<small>参照</small></button>
 <button data-a="del" title="削除">🗑<small>削除</small></button>
 </div><button id="kb" data-a="kb" title="キーボードを閉じる">⌨<small>閉じる</small></button></div>
+<div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

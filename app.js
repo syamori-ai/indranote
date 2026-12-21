@@ -134,11 +134,12 @@ function node(it) {
   const mk = document.createElement('span'); mk.className = 'mk';
   mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : 'LATER';
   mk.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleNow(it); save(it); }); render(); };
-  const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.textContent = it.title;
+  const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
   t.addEventListener('input', () => onText(it.id, t));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
-  t.addEventListener('focus', () => { focusId = it.id; showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
-  t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!a || !(a.classList.contains('t') || a.id === 'dueIn')) showTb(false); }, 150));
+  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = items.get(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
+  t.addEventListener('blur', () => { if (pickerOpen) return; flushText(it.id); const cur = items.get(it.id); if (cur) paint(t, cur.title); });
+  t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && (!a || !(a.classList.contains('t') || a.id === 'dueIn'))) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   row.append(tog, dot, box, mk, t);
   if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'due'; d.textContent = it.due.slice(5).replace('-', '/'); row.appendChild(d); }
@@ -148,6 +149,21 @@ function node(it) {
   return wrap;
 }
 function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
+// [[ID]] = link to another row, ((ID)) = show another row's text here. Shown as raw text while editing (as in Logseq).
+const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
+function paint(t, text) {
+  if (!REF.test(text)) { t.textContent = text; delete t.dataset.painted; return; }
+  REF.lastIndex = 0; t.textContent = ''; let last = 0, m;
+  while ((m = REF.exec(text))) {
+    if (m.index > last) t.append(text.slice(last, m.index));
+    const id = m[1] || m[2], ref = items.get(id), sp = document.createElement('span');
+    sp.className = m[1] ? 'lnk' : 'emb'; sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
+    sp.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); if (alive(ref)) location.hash = encodeURIComponent(id); };
+    t.appendChild(sp); last = m.index + m[0].length;
+  }
+  if (last < text.length) t.append(text.slice(last));
+  t.dataset.painted = '1';
+}
 function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; const r = sel.getRangeAt(0); const pre = r.cloneRange(); pre.selectNodeContents(t); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
 function focusItem(id, off) {
   const t = elOf(id); if (!t) return; t.focus();
@@ -163,9 +179,9 @@ function visibleOrder() { return [...document.querySelectorAll('.row')].map(r =>
 const textTimers = {};
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   clearTimeout(textTimers[id]);
-  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it) return; const v = t.textContent.replace(/\u200b/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
+  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it || t.dataset.painted) return; const v = t.textContent.replace(/\u200b/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
 }
-function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\u200b/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
+function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it && !t.dataset.painted) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\u200b/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
 function insertAfter(ref, it) { // place it right after ref among ref's siblings
@@ -218,6 +234,7 @@ function doAction(a) {
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
   if (a === 'br') { insertBreak(); return; }
+  if (a === 'lnk' || a === 'emb') { openPicker(a); return; }
   const id = focusId; const it = items.get(id); if (!it) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'del') { // the row and its children go to the trash; can be undone
@@ -259,6 +276,36 @@ dueInput.addEventListener('change', () => {
   act(() => { flushText(it.id); touch(it); it.due = v; applyRules(it); save(it); });
   render(); toast(v ? '期日 ' + v.slice(5).replace('-', '/') + ' にしました' : '期日を消しました');
 });
+let pickerOpen = false, pickKind = '', pickFor = null, pickOff = 0;
+function openPicker(kind) {
+  const t = focusId && elOf(focusId); if (!t) return;
+  flushText(focusId); pickFor = focusId; pickOff = caret(t); pickKind = kind; pickerOpen = true;
+  $('#pkTitle').textContent = kind === 'lnk' ? '［ ］ リンクする行を選ぶ' : '（ ） 中身を表示する行を選ぶ';
+  $('#pkQ').value = ''; fillPicker(); $('#picker').classList.add('on'); $('#pkQ').focus();
+}
+function closePicker(back) {
+  $('#picker').classList.remove('on'); pickerOpen = false;
+  if (back && pickFor) focusItem(pickFor, pickOff);
+}
+function fillPicker() {
+  const q = $('#pkQ').value.trim().toLowerCase(), ul = $('#pkList'); ul.textContent = '';
+  const list = [...items.values()].filter(x => alive(x) && x.id !== pickFor && x.title && x.title.replace(REF, '').trim() && (!q || x.title.toLowerCase().includes(q)))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 50);
+  for (const x of list) {
+    const li = document.createElement('li'); li.textContent = x.title.replace(REF, '…');
+    const par = items.get(x.parent); if (par) { const sm = document.createElement('small'); sm.textContent = ' ‹ ' + (par.title || '').replace(REF, '…'); li.appendChild(sm); }
+    li.onpointerdown = e => { e.preventDefault(); pickRow(x.id); }; ul.appendChild(li);
+  }
+  if (!list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = '見つかりません'; ul.appendChild(li); }
+}
+function pickRow(id) {
+  const it = items.get(pickFor); if (!it) { closePicker(false); return; }
+  const tok = pickKind === 'lnk' ? '[[' + id + ']]' : '((' + id + '))';
+  act(() => { touch(it); it.title = it.title.slice(0, pickOff) + tok + it.title.slice(pickOff); save(it); });
+  const off = pickOff + tok.length; closePicker(false); focusId = it.id; focusOff = off; render();
+}
+$('#pkQ').addEventListener('input', fillPicker);
+$('#pkClose').addEventListener('click', () => closePicker(true));
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
 function placeTb() {
   // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
