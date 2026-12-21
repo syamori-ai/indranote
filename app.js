@@ -134,7 +134,7 @@ function node(it) {
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.textContent = it.title;
   t.addEventListener('input', () => onText(it.id, t));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
-  t.addEventListener('focus', () => { focusId = it.id; showTb(true); });
+  t.addEventListener('focus', () => { focusId = it.id; showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
   t.addEventListener('blur', () => setTimeout(() => { if (!document.activeElement || !document.activeElement.classList.contains('t')) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   row.append(tog, dot, box, mk, t);
@@ -236,12 +236,17 @@ function doAction(a) {
 }
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
 function placeTb() {
-  const vv = window.visualViewport; const tb = $('#tb');
-  if (!vv) { tb.style.bottom = '0px'; return; }
-  const gap = window.innerHeight - vv.height - vv.offsetTop;
-  tb.style.bottom = Math.max(0, gap) + 'px';
+  // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
+  // when a lower row gets focus. So the bar is put at the bottom of the *visible* area, measured from its top.
+  const tb = $('#tb'), vv = window.visualViewport;
+  if (!vv) { tb.style.top = ''; tb.style.bottom = '0px'; return; }
+  const h = tb.offsetHeight || 48;
+  tb.style.bottom = 'auto';
+  tb.style.top = Math.round(vv.offsetTop + vv.height - h) + 'px';
 }
-if (window.visualViewport) { visualViewport.addEventListener('resize', placeTb); visualViewport.addEventListener('scroll', placeTb); }
+let placeRaf = 0;
+function placeTbSoon() { cancelAnimationFrame(placeRaf); placeRaf = requestAnimationFrame(placeTb); }
+if (window.visualViewport) { visualViewport.addEventListener('resize', placeTbSoon); visualViewport.addEventListener('scroll', placeTbSoon); window.addEventListener('scroll', placeTbSoon); }
 for (const b of document.querySelectorAll('#tb button')) {
   b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard open
   b.addEventListener('mousedown', e => e.preventDefault());
