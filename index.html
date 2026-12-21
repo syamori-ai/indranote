@@ -38,12 +38,12 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .ch{margin-left:20px;border-left:1px solid var(--line);padding-left:2px}
 #tb{position:fixed;left:0;right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
 #tb.on{display:flex}
-#tbs{flex:1;display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#tbs{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #tbs::-webkit-scrollbar{display:none}
 #tb button{flex:none;width:52px;height:var(--tb);border:0;background:none;font-size:20px;color:#333;padding:0}
 #tb button small{display:block;font-size:9px;line-height:1;color:#777}
-.calw{position:relative;flex:none}
-.calw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px}
+.calw{position:relative;flex:none;width:52px;height:var(--tb);overflow:hidden}
+.calw input{position:absolute;left:0;top:0;opacity:0;width:52px;max-width:52px;min-width:0;height:var(--tb);margin:0;padding:0;border:0;font-size:16px;-webkit-appearance:none;appearance:none}
 .lnk{color:var(--acc);border-bottom:1px solid #9cb9d8;cursor:pointer}
 .emb{background:#eef2f7;border-radius:4px;padding:0 3px;cursor:pointer}
 #picker{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;z-index:30}
@@ -52,7 +52,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #picker .hd{display:flex;align-items:center;padding:8px 10px;gap:8px;border-bottom:1px solid var(--line)}
 #picker .hd b{flex:1;font-size:14px}
 #picker input{font:inherit;font-size:16px;margin:8px 10px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
-#picker ul{list-style:none;margin:0;padding:0 0 8px;overflow:auto}
+#picker ul{list-style:none;margin:0;padding:0 0 8px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 #picker li{padding:8px 12px;border-top:1px solid #f0f0f0}
 #picker li small{color:var(--sub)}
 #picker li.none{color:var(--sub)}
@@ -84,6 +84,6 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

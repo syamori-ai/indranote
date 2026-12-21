@@ -294,7 +294,7 @@ function fillPicker() {
   for (const x of list) {
     const li = document.createElement('li'); li.textContent = x.title.replace(REF, '…');
     const par = items.get(x.parent); if (par) { const sm = document.createElement('small'); sm.textContent = ' ‹ ' + (par.title || '').replace(REF, '…'); li.appendChild(sm); }
-    li.onpointerdown = e => { e.preventDefault(); pickRow(x.id); }; ul.appendChild(li);
+    li.onclick = () => pickRow(x.id); /* click, not pointerdown: scrolling the list must not pick a row */ ul.appendChild(li);
   }
   if (!list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = '見つかりません'; ul.appendChild(li); }
 }
