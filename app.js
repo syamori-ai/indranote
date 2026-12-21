@@ -113,6 +113,7 @@ function render() {
   const top = kids(root);
   if (!top.length && (lsGet('in.pulled', false) || root)) { const it = blank(newId()); it.parent = root; it.order = '1'; act(() => { touch(it); save(it); }); top.push(it); }
   for (const it of top) list.appendChild(node(it));
+  if (root) list.appendChild(backlinks(root));
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
   if (root) {
@@ -122,6 +123,22 @@ function render() {
   }
   $('#title').textContent = root ? (items.get(root).title || '（無題）') : 'INDRANOTE';
   if (focusId) focusItem(focusId, focusOff);
+}
+// rows elsewhere that link to [[id]] or show ((id)) — like Logseq's "Linked References"
+function backlinks(id) {
+  const box = document.createElement('div'); box.className = 'backs';
+  const refs = [...items.values()].filter(x => alive(x) && x.title && (x.title.includes('[[' + id + ']]') || x.title.includes('((' + id + '))')))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const h = document.createElement('div'); h.className = 'bh'; h.textContent = 'この行へのリンク（' + refs.length + '）'; box.appendChild(h);
+  for (const x of refs) {
+    const d = document.createElement('div'); d.className = 'bi';
+    const path = []; let p = items.get(x.parent); while (p) { path.unshift(p.title.replace(REF, '…') || '（無題）'); p = items.get(p.parent); }
+    if (path.length) { const sm = document.createElement('small'); sm.textContent = path.join(' › '); d.appendChild(sm); }
+    const tx = document.createElement('div'); paint(tx, x.title); d.appendChild(tx);
+    d.onclick = e => { if (e.target.classList.contains('lnk') || e.target.classList.contains('emb')) return; location.hash = encodeURIComponent(x.parent || x.id); };
+    box.appendChild(d);
+  }
+  return box;
 }
 function node(it) {
   const wrap = document.createElement('div');
