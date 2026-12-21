@@ -35,7 +35,6 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .done .t{text-decoration:line-through;color:#999}
 .el{flex:none;font-size:13px;color:var(--sub);margin:3px 4px 0 6px}
 .due{flex:none;font-size:12px;color:#b05a2f;margin:4px 4px 0 6px}
-.bd{margin:0 0 2px 42px;font-size:14px;color:#777;white-space:pre-wrap}
 .ch{margin-left:20px;border-left:1px solid var(--line);padding-left:2px}
 #tb{position:fixed;left:0;right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
 #tb.on{display:flex}
@@ -74,7 +73,6 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 </div><button id="kb" data-a="kb" title="キーボードを閉じる">⌨<small>閉じる</small></button></div>
 <div id="sheet"><div>
 <label>タイトル</label><input id="fTitle">
-<label>本文</label><textarea id="fBody"></textarea>
 <label>状態</label><select id="fStatus"><option value="">（メモ）</option><option>次の一手</option><option>進行中</option><option>再検討</option><option>完了</option><option>中止</option></select>
 <label>期日</label><input id="fDue" type="date">
 <div class="btns"><button class="pri" id="fSave">保存</button><button id="fZoom">この項目を中心に表示</button><button id="fTrash">ゴミ箱へ</button><button id="fClose">閉じる</button></div>

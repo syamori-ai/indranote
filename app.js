@@ -141,7 +141,6 @@ function node(it) {
   if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'due'; d.textContent = it.due.slice(5).replace('-', '/'); row.appendChild(d); }
   const el = elapsed(it); if (el) { const e2 = document.createElement('span'); e2.className = 'el'; e2.textContent = el; row.appendChild(e2); }
   wrap.appendChild(row);
-  if (it.body) { const b = document.createElement('div'); b.className = 'bd'; b.textContent = it.body; wrap.appendChild(b); }
   if (k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of kids(it.id)) ch.appendChild(node(c)); wrap.appendChild(ch); }
   return wrap;
 }
@@ -257,7 +256,7 @@ for (const b of document.querySelectorAll('#tb button')) {
 let sheetId = null;
 function openSheet(id) {
   const it = items.get(id); sheetId = id;
-  $('#fTitle').value = it.title; $('#fBody').value = it.body; $('#fStatus').value = it.status; $('#fDue').value = it.due;
+  $('#fTitle').value = it.title; $('#fStatus').value = it.status; $('#fDue').value = it.due;
   $('#sheet').classList.add('on');
 }
 function closeSheet() { $('#sheet').classList.remove('on'); sheetId = null; }
@@ -268,7 +267,7 @@ $('#fSave').onclick = () => {
   if (due && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(due)) { toast('日付の形が正しくありません'); return; }
   act(() => {
     touch(it); const prevStatus = it.status;
-    it.title = $('#fTitle').value.replace(/\n/g, ''); it.body = $('#fBody').value; it.status = $('#fStatus').value; it.due = due;
+    it.title = $('#fTitle').value.replace(/\n/g, ''); it.status = $('#fStatus').value; it.due = due;
     if (it.status !== prevStatus) { if (it.status === '' ) it.check = ''; else if (it.status !== '完了' && it.check === '済') it.check = '未'; if (it.status === '進行中') it.startedAt = nowIso(); }
     applyRules(it); save(it);
   });
@@ -310,6 +309,21 @@ async function pull() {
   });
   persist();
 }
+
+// Notes are written as child rows (decided 2026-12-21). Text left in the Body column is moved
+// into child rows placed first under the item, one row per line, and the Body is cleared.
+function moveBodiesToChildren() {
+  const withBody = [...items.values()].filter(it => alive(it) && it.body && it.body.trim());
+  if (!withBody.length) return false;
+  for (const it of withBody) {
+    const lines = it.body.replace(/\r/g, '').split('\n').filter(x => x.trim() !== '');
+    const ks = kids(it.id); const made = [];
+    for (const ln of lines) { const c = blank(newId()); c.parent = it.id; c.title = ln; made.push(c); }
+    [...made, ...ks].forEach((x, i) => { x.order = String(i + 1); save(x); });
+    it.body = ''; save(it);
+  }
+  return true;
+}
 async function push() {
   const ids = [...dirty]; if (!ids.length) return;
   const upd = [], add = [];
@@ -326,7 +340,7 @@ async function push() {
 }
 async function sync() {
   if (syncing || !token) return; syncing = true; setSync('同期中…');
-  try { if (!Object.keys(rowOf).length) await pull(); await push(); await pull(); setSync(dirty.size ? '未送信 ' + dirty.size : '保存済み'); if (!document.activeElement || !document.activeElement.classList.contains('t')) render(); }
+  try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren()) render(); await push(); await pull(); setSync(dirty.size ? '未送信 ' + dirty.size : '保存済み'); if (!document.activeElement || !document.activeElement.classList.contains('t')) render(); }
   catch (e) { setSync(e.message === 'auth' ? '未接続' : '送信待ち（' + dirty.size + '）'); if (e.message !== 'auth') console.warn(e); }
   finally { syncing = false; }
 }
