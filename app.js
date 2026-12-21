@@ -40,24 +40,27 @@ function kids(pid) { return [...items.values()].filter(it => alive(it) && (it.pa
 function hasKids(id) { for (const it of items.values()) if (alive(it) && it.parent === id) return true; return false; }
 
 // ---------- undo ----------
-const undoStack = [];
+const undoStack = [], redoStack = [];
 let pending = null; // snapshots gathered during one action
 function touch(it) { // call before changing an item
   if (pending && !pending.has(it.id)) pending.set(it.id, items.has(it.id) ? { ...items.get(it.id) } : null);
 }
 function act(fn) { // one user action = one undo step
   pending = new Map();
-  try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); } pending = null; }
+  try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; } pending = null; }
 }
 function save(it) { it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync(); }
-function undo() {
-  const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; }
+function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
+  const back = new Map();
   for (const [id, before] of snap) {
-    if (before === null) { const it = items.get(id); if (it && !it.deletedAt) { it.deletedAt = nowIso(); save(it); } }
+    const cur = items.get(id); back.set(id, cur && !(before === null && cur.deletedAt) ? { ...cur } : null);
+    if (before === null) { if (cur && !cur.deletedAt) { cur.deletedAt = nowIso(); save(cur); } }
     else save({ ...before });
   }
-  render();
+  return back;
 }
+function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); render(); }
+function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); render(); }
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
@@ -135,7 +138,7 @@ function node(it) {
   t.addEventListener('input', () => onText(it.id, t));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('focus', () => { focusId = it.id; showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
-  t.addEventListener('blur', () => setTimeout(() => { if (!document.activeElement || !document.activeElement.classList.contains('t')) showTb(false); }, 150));
+  t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!a || !(a.classList.contains('t') || a.id === 'dueIn')) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   row.append(tog, dot, box, mk, t);
   if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'due'; d.textContent = it.due.slice(5).replace('-', '/'); row.appendChild(d); }
@@ -160,9 +163,9 @@ function visibleOrder() { return [...document.querySelectorAll('.row')].map(r =>
 const textTimers = {};
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   clearTimeout(textTimers[id]);
-  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it) return; const v = t.textContent.replace(/\n/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
+  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it) return; const v = t.textContent.replace(/\u200b/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
 }
-function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\n/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
+function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\u200b/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
 function insertAfter(ref, it) { // place it right after ref among ref's siblings
@@ -182,6 +185,7 @@ function onKey(e, id, t) {
     });
     render(); return;
   }
+  if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); insertBreak(); return; }
   if (e.key === 'Tab') { e.preventDefault(); doAction(e.shiftKey ? 'out' : 'in'); return; }
   if (e.key === 'Backspace' && caret(t) === 0 && getSelection().isCollapsed) {
     const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1];
@@ -212,6 +216,8 @@ function onPaste(e, id, t) {
 function doAction(a) {
   if (a === 'kb') { document.activeElement && document.activeElement.blur(); showTb(false); return; }
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
+  if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
+  if (a === 'br') { insertBreak(); return; }
   const id = focusId; const it = items.get(id); if (!it) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'detail') { flushText(id); document.activeElement && document.activeElement.blur(); openSheet(id); return; }
@@ -233,6 +239,22 @@ function doAction(a) {
   });
   render();
 }
+function insertBreak() { // a line break inside the same row (Logseq: soft line break)
+  const t = focusId && elOf(focusId); if (!t) return;
+  const off = caret(t); const cur = t.textContent; let nx = cur.slice(0, off) + '\n' + cur.slice(off);
+  if (off === cur.length) nx += '\u200b'; // a line break at the very end needs a character after it, or the caret cannot go to the new line
+  t.textContent = nx; focusItem(focusId, off + 1);
+  onText(focusId, t);
+}
+// calendar button: a real date input lies over the button, so iPhone opens its own date picker
+const dueInput = $('#dueIn');
+dueInput.addEventListener('focus', () => { const it = items.get(focusId); dueInput.dataset.id = focusId || ''; dueInput.value = it && it.due || ''; });
+dueInput.addEventListener('change', () => {
+  const it = items.get(dueInput.dataset.id); if (!it) return; const v = dueInput.value;
+  if (v && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(v)) { toast('日付の形が正しくありません'); return; }
+  act(() => { flushText(it.id); touch(it); it.due = v; applyRules(it); save(it); });
+  render(); toast(v ? '期日 ' + v.slice(5).replace('-', '/') + ' にしました' : '期日を消しました');
+});
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
 function placeTb() {
   // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
@@ -267,7 +289,7 @@ $('#fSave').onclick = () => {
   if (due && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(due)) { toast('日付の形が正しくありません'); return; }
   act(() => {
     touch(it); const prevStatus = it.status;
-    it.title = $('#fTitle').value.replace(/\n/g, ''); it.status = $('#fStatus').value; it.due = due;
+    it.title = $('#fTitle').value; it.status = $('#fStatus').value; it.due = due;
     if (it.status !== prevStatus) { if (it.status === '' ) it.check = ''; else if (it.status !== '完了' && it.check === '済') it.check = '未'; if (it.status === '進行中') it.startedAt = nowIso(); }
     applyRules(it); save(it);
   });
