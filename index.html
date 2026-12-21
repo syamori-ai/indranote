@@ -56,6 +56,15 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #picker li{padding:8px 12px;border-top:1px solid #f0f0f0}
 #picker li small{color:var(--sub)}
 #picker li.none{color:var(--sub)}
+#cmd{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);max-height:45vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.15);display:none;padding:4px 0}
+#cmd.on{display:block}
+#cmd .cg{font-size:11px;color:var(--sub);padding:6px 14px 2px}
+#cmd .ci{position:relative;padding:9px 14px;font-size:16px}
+#cmd .ci.sel{background:#eef2f7}
+#cmd .none{padding:9px 14px;color:var(--sub)}
+#cmd .cdate{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;-webkit-appearance:none;appearance:none;border:0;margin:0;padding:0}
+.cancel .t{text-decoration:line-through;color:#999}
+.cancel .box{background:#c3d1e3}
 #kb{border-left:1px solid #ddd!important}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px);background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
 #login{padding:40px 20px;text-align:center}
@@ -67,7 +76,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 <div id="crumbs"></div>
 <main id="list"></main>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
-<div id="tb"><div id="tbs">
+<div id="tb"><div id="cmd"></div><div id="tbs">
 <button data-a="out" title="字上げ">⇤<small>字上げ</small></button>
 <button data-a="in" title="字下げ">⇥<small>字下げ</small></button>
 <button data-a="up" title="上へ">↑<small>上へ</small></button>
@@ -79,11 +88,12 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 <span class="calw"><button tabindex="-1" title="期日">📅<small>期日</small></button><input id="dueIn" type="date" aria-label="期日"></span>
 <button data-a="lnk" title="リンク">[ ]<small>リンク</small></button>
 <button data-a="emb" title="参照">( )<small>参照</small></button>
+<button data-a="cmd" title="メニュー">⌘<small>メニュー</small></button>
 <button data-a="del" title="削除">🗑<small>削除</small></button>
 </div><button id="kb" data-a="kb" title="キーボードを閉じる">⌨<small>閉じる</small></button></div>
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

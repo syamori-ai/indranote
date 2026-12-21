@@ -64,24 +64,28 @@ function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せ
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
-  if (it.check === '済' || it.status === '完了' || it.status === '中止') return 'done';
+  if (it.status === '中止') return 'cancel';
+  if (it.check === '済' || it.status === '完了') return 'done';
   if (it.status === '進行中') return 'now';
-  if (it.status === '次の一手' || it.check === '未') return 'later';
   if (it.status === '再検討') return 'review';
+  if (it.status === '次の一手' || it.check === '未') return 'later';
   return 'none';
 }
+function setReview(it) { it.check = '未'; it.status = '再検討'; it.doneAt = ''; it.finishedAt = ''; }
+function setCancel(it) { it.check = ''; it.status = '中止'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
+function setNow(it) { if (state(it) !== 'now') { it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; it.doneAt = ''; } }
 function setLater(it) { it.check = '未'; it.status = '次の一手'; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.review = ''; }
 function setDone(it) { it.check = '済'; it.status = '完了'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
 function setNone(it) { it.check = ''; it.status = ''; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.due = ''; it.review = ''; }
 function cycleCheck(it) { // toolbar button: none -> LATER -> done -> none
   const s = state(it);
-  if (s === 'none') setLater(it); else if (s === 'done') setNone(it); else setDone(it);
+  if (s === 'none') setLater(it); else if (s === 'done' || s === 'cancel') setNone(it); else setDone(it);
 }
 function toggleNow(it) { // tap on the marker: LATER <-> NOW
   if (state(it) === 'now') { it.status = '次の一手'; it.startedAt = ''; }
   else { it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; }
 }
-function toggleBox(it) { if (state(it) === 'done') setLater(it); else setDone(it); }
+function toggleBox(it) { const s = state(it); if (s === 'done' || s === 'cancel') setLater(it); else setDone(it); }
 function elapsed(it) {
   if (!it.startedAt) return '';
   const end = it.finishedAt ? Date.parse(it.finishedAt) : (state(it) === 'now' ? Date.now() : 0);
@@ -123,22 +127,26 @@ function node(it) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
   const s = state(it);
-  if (s !== 'none') row.classList.add('has-mk'); if (s === 'done') row.classList.add('done');
+  if (s !== 'none') row.classList.add('has-mk'); if (s === 'done') row.classList.add('done'); if (s === 'cancel') row.classList.add('cancel');
   const k = hasKids(it.id), col = collapsed.has(it.id);
   const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
   tog.onclick = () => { if (!k) return; col ? collapsed.delete(it.id) : collapsed.add(it.id); lsSet('in.collapsed', [...collapsed]); render(); };
   const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
   dot.onclick = () => { location.hash = encodeURIComponent(it.id); };
-  const box = document.createElement('span'); box.className = 'box'; box.textContent = s === 'done' ? '✓' : '';
+  const box = document.createElement('span'); box.className = 'box'; box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
   box.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleBox(it); save(it); }); render(); };
   const mk = document.createElement('span'); mk.className = 'mk';
-  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : 'LATER';
+  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
   mk.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleNow(it); save(it); }); render(); };
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
-  t.addEventListener('input', () => onText(it.id, t));
+  t.addEventListener('input', e => {
+    onText(it.id, t);
+    if (!e.isComposing && (e.data === '/' || e.data === '／')) { openCmd(it.id, caret(t) - 1); return; }
+    if (cmd && cmd.id === it.id) { const q = cmdQuery(t); if (q === null) closeCmd(); else { cmd.sel = 0; fillCmd(q); } }
+  });
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = items.get(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
-  t.addEventListener('blur', () => { if (pickerOpen) return; flushText(it.id); const cur = items.get(it.id); if (cur) paint(t, cur.title); });
+  t.addEventListener('blur', () => { setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120); if (pickerOpen) return; flushText(it.id); const cur = items.get(it.id); if (cur) paint(t, cur.title); });
   t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && (!a || !(a.classList.contains('t') || a.id === 'dueIn'))) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   row.append(tog, dot, box, mk, t);
@@ -189,6 +197,12 @@ function insertAfter(ref, it) { // place it right after ref among ref's siblings
 }
 function onKey(e, id, t) {
   if (e.isComposing || e.keyCode === 229) return;
+  if (cmd && cmd.id === id) {
+    const list = cmdMatches(cmdQuery(t) || '');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cmd.sel = (cmd.sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % Math.max(1, list.length); fillCmd(cmdQuery(t) || ''); return; }
+    if (e.key === 'Enter') { e.preventDefault(); if (list[cmd.sel] && !list[cmd.sel].date) runCmd(list[cmd.sel]); return; }
+    if (e.key === 'Escape') { e.preventDefault(); closeCmd(); return; }
+  }
   const it = items.get(id);
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault(); const off = caret(t);
@@ -235,6 +249,7 @@ function doAction(a) {
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
   if (a === 'br') { insertBreak(); return; }
   if (a === 'lnk' || a === 'emb') { openPicker(a); return; }
+  if (a === 'cmd') { const t = focusId && elOf(focusId); if (!t) return; const off = caret(t); t.textContent = t.textContent.slice(0, off) + '/' + t.textContent.slice(off); focusItem(focusId, off + 1); onText(focusId, t); openCmd(focusId, off); return; }
   const id = focusId; const it = items.get(id); if (!it) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'del') { // the row and its children go to the trash; can be undone
@@ -306,6 +321,63 @@ function pickRow(id) {
 }
 $('#pkQ').addEventListener('input', fillPicker);
 $('#pkClose').addEventListener('click', () => closePicker(true));
+// ---------- ⌘ menu (slash menu) ----------
+const CMDS = [
+  { g: '状態', label: 'LATER', keys: 'later れいたー あとで つぎのいって 次の一手', run: it => setLater(it) },
+  { g: '状態', label: 'NOW', keys: 'now なう いま 進行中 しんこうちゅう', run: it => setNow(it) },
+  { g: '状態', label: '完了', keys: 'done かんりょう 完了 すみ', run: it => setDone(it) },
+  { g: '状態', label: '再検討', keys: 'waiting さいけんとう 再検討 まち', run: it => setReview(it) },
+  { g: '状態', label: '中止', keys: 'canceled cancel ちゅうし 中止', run: it => setCancel(it) },
+  { g: '状態', label: '状態を外す', keys: 'none はずす 外す けす メモ', run: it => setNone(it) },
+  { g: '期日', label: '今日', keys: 'today きょう 今日', run: it => { it.due = today(); applyRules(it); } },
+  { g: '期日', label: '明日', keys: 'tomorrow あした あす 明日', run: it => { const d = new Date(Date.now() + 864e5); it.due = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); applyRules(it); } },
+  { g: '期日', label: '日付を選ぶ', keys: 'date picker ひづけ 日付 えらぶ きじつ 期日', date: true },
+  { g: '期日', label: '期日を消す', keys: 'clear けす 消す きじつ 期日', run: it => { it.due = ''; applyRules(it); } },
+  { g: 'リンク', label: '［ ］ リンク', keys: 'page reference link りんく リンク', pick: 'lnk' },
+  { g: 'リンク', label: '（ ） 参照', keys: 'block reference さんしょう 参照', pick: 'emb' },
+];
+let cmd = null; // { id, start, sel }
+function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
+function openCmd(id, start) { cmd = { id, start, sel: 0 }; fillCmd(''); $('#cmd').classList.add('on'); }
+function closeCmd() { cmd = null; $('#cmd').classList.remove('on'); }
+function cmdMatches(q) { // best matches first: name, then a word that starts with q, then anything containing q
+  q = (q || '').toLowerCase(); if (!q) return CMDS;
+  const score = c => c.label.toLowerCase().includes(q) ? 0 : c.keys.toLowerCase().split(' ').some(w => w.startsWith(q)) ? 1 : c.keys.toLowerCase().includes(q) ? 2 : 9;
+  return CMDS.map((c, i) => [score(c), i, c]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+}
+function fillCmd(q) {
+  const box = $('#cmd'); box.textContent = ''; const list = cmdMatches(q); let g = '';
+  if (!list.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '該当なし'; box.appendChild(d); return; }
+  if (cmd.sel >= list.length) cmd.sel = 0;
+  list.forEach((c, i) => {
+    if (!q && c.g !== g) { g = c.g; const h = document.createElement('div'); h.className = 'cg'; h.textContent = g; box.appendChild(h); }
+    const d = document.createElement('div'); d.className = 'ci' + (i === cmd.sel ? ' sel' : ''); d.textContent = c.label;
+    d.addEventListener('mousedown', e => e.preventDefault());
+    if (c.date) { // a real date input over the item, so iPhone opens its date picker
+      const inp = document.createElement('input'); inp.type = 'date'; inp.className = 'cdate';
+      inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id) { stripSlash(); inp.dataset.id = id; inp.value = items.get(id).due || ''; } closeCmd(); });
+      inp.addEventListener('change', () => { const it = items.get(inp.dataset.id); if (!it) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); focusId = it.id; render(); });
+      d.appendChild(inp);
+    } else d.addEventListener('click', () => runCmd(c));
+    box.appendChild(d);
+  });
+}
+function stripSlash() { // take the typed "/..." out of the row; returns where it started
+  const t = elOf(cmd.id); const it = items.get(cmd.id); const end = Math.max(caret(t), cmd.start + 1);
+  const txt = t.textContent.slice(0, cmd.start) + t.textContent.slice(end);
+  t.textContent = txt; clearTimeout(textTimers[cmd.id]);
+  act(() => { touch(it); it.title = txt.replace(/\u200b/g, ''); save(it); });
+  return cmd.start;
+}
+function runCmd(c) {
+  if (!cmd) return; const id = cmd.id, at = stripSlash(); closeCmd();
+  const it = items.get(id);
+  if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
+  // merge with the undo step of stripping the slash, so one 取消 undoes both
+  const snap = undoStack.pop(); pending = snap || new Map();
+  try { touch(it); c.run(it); save(it); } finally { undoStack.push(pending); redoStack.length = 0; pending = null; }
+  focusId = id; focusOff = at; render();
+}
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
 function placeTb() {
   // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
