@@ -1,0 +1,349 @@
+// INDRANOTE PWA prototype (stage 1). 2026-12-21 Claude.
+// Data lives in the Google Sheet "項目台帳_試験用" (sheet Items). The screen works from a local copy first
+// and writes changes back in the background ("local first"). All sheet access is in the Store section,
+// so the storage can be swapped later (e.g. to JSON files) by replacing that section only.
+'use strict';
+
+const CONF = {
+  clientId: '1043559292943-iqfcouf6kkpaume7pdjbfeuf6h840tq6.apps.googleusercontent.com',
+  sheetId: '1y959n5oYC8mmANTcTZYsfL-P1ZKR6-yerFBiTE0m-kk',
+  sheet: 'Items',
+  scope: 'https://www.googleapis.com/auth/spreadsheets',
+};
+const COLS = ['id','title','body','parent','order','check','status','due','review','doneAt','estMin','contextUrl','docsId','createdAt','updatedAt','deletedAt','oldId','oldProject','startedAt','finishedAt'];
+const LASTCOL = 'T';
+
+// ---------- small helpers ----------
+const $ = s => document.querySelector(s);
+const nowIso = () => new Date().toISOString();
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const newId = () => 'I-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2,6).toUpperCase();
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+let toastTimer = 0;
+function toast(msg, actLabel, act) {
+  const t = $('#toast'); t.textContent = msg;
+  if (actLabel) { const b = document.createElement('button'); b.textContent = actLabel; b.style.cssText = 'margin-left:10px;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 8px'; b.onpointerdown = e => { e.preventDefault(); t.style.display = 'none'; act(); }; t.appendChild(b); }
+  t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 5000);
+}
+
+// ---------- local state ----------
+const items = new Map();            // id -> item
+let dirty = new Set(lsGet('in.dirty', []));
+const collapsed = new Set(lsGet('in.collapsed', []));
+for (const it of lsGet('in.items', [])) items.set(it.id, it);
+function persist() { lsSet('in.items', [...items.values()]); lsSet('in.dirty', [...dirty]); }
+function blank(id) { const o = {}; COLS.forEach(c => o[c] = ''); o.id = id; return o; }
+const alive = it => it && !it.deletedAt;
+const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+function kids(pid) { return [...items.values()].filter(it => alive(it) && (it.parent || '') === (pid || '')).sort((a,b) => num(a.order) - num(b.order) || a.createdAt.localeCompare(b.createdAt)); }
+function hasKids(id) { for (const it of items.values()) if (alive(it) && it.parent === id) return true; return false; }
+
+// ---------- undo ----------
+const undoStack = [];
+let pending = null; // snapshots gathered during one action
+function touch(it) { // call before changing an item
+  if (pending && !pending.has(it.id)) pending.set(it.id, items.has(it.id) ? { ...items.get(it.id) } : null);
+}
+function act(fn) { // one user action = one undo step
+  pending = new Map();
+  try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); } pending = null; }
+}
+function save(it) { it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync(); }
+function undo() {
+  const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; }
+  for (const [id, before] of snap) {
+    if (before === null) { const it = items.get(id); if (it && !it.deletedAt) { it.deletedAt = nowIso(); save(it); } }
+    else save({ ...before });
+  }
+  render();
+}
+
+// ---------- task marker (Logseq style) ----------
+function state(it) {
+  if (it.check === '済' || it.status === '完了' || it.status === '中止') return 'done';
+  if (it.status === '進行中') return 'now';
+  if (it.status === '次の一手' || it.check === '未') return 'later';
+  if (it.status === '再検討') return 'review';
+  return 'none';
+}
+function setLater(it) { it.check = '未'; it.status = '次の一手'; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.review = ''; }
+function setDone(it) { it.check = '済'; it.status = '完了'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
+function setNone(it) { it.check = ''; it.status = ''; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.due = ''; it.review = ''; }
+function cycleCheck(it) { // toolbar button: none -> LATER -> done -> none
+  const s = state(it);
+  if (s === 'none') setLater(it); else if (s === 'done') setNone(it); else setDone(it);
+}
+function toggleNow(it) { // tap on the marker: LATER <-> NOW
+  if (state(it) === 'now') { it.status = '次の一手'; it.startedAt = ''; }
+  else { it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; }
+}
+function toggleBox(it) { if (state(it) === 'done') setLater(it); else setDone(it); }
+function elapsed(it) {
+  if (!it.startedAt) return '';
+  const end = it.finishedAt ? Date.parse(it.finishedAt) : (state(it) === 'now' ? Date.now() : 0);
+  if (!end) return '';
+  let s = Math.max(0, Math.round((end - Date.parse(it.startedAt)) / 1000));
+  if (s < 60) return s + 's'; const m = Math.round(s / 60); if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60); if (h < 24) return h + 'h' + (m % 60 ? (m % 60) + 'm' : ''); return Math.floor(h / 24) + 'd';
+}
+// same rules as the GAS ItemLedger (itemRules_)
+function applyRules(it) {
+  if (it.due && !it.status) { it.status = '次の一手'; if (!it.check) it.check = '未'; }
+  if (!it.status) { it.due = ''; it.review = ''; }
+  if (it.status !== '再検討') it.review = '';
+  if (it.status === '完了' || it.status === '中止') { if (!it.doneAt) it.doneAt = today(); if (it.status === '完了') it.check = '済'; }
+  else it.doneAt = '';
+  if (it.status === '進行中' && !it.startedAt) it.startedAt = nowIso();
+}
+
+// ---------- view ----------
+let root = decodeURIComponent(location.hash.slice(1)) || '';
+let focusId = null, focusOff = 0;
+function render() {
+  if (root && !alive(items.get(root))) root = '';
+  const list = $('#list'); list.textContent = '';
+  const top = kids(root);
+  if (!top.length && (lsGet('in.pulled', false) || root)) { const it = blank(newId()); it.parent = root; it.order = '1'; act(() => { touch(it); save(it); }); top.push(it); }
+  for (const it of top) list.appendChild(node(it));
+  // breadcrumbs
+  const cr = $('#crumbs'); cr.textContent = '';
+  if (root) {
+    const path = []; let p = items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
+    const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
+    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
+  }
+  $('#title').textContent = root ? (items.get(root).title || '（無題）') : 'INDRANOTE';
+  if (focusId) focusItem(focusId, focusOff);
+}
+function node(it) {
+  const wrap = document.createElement('div');
+  const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
+  const s = state(it);
+  if (s !== 'none') row.classList.add('has-mk'); if (s === 'done') row.classList.add('done');
+  const k = hasKids(it.id), col = collapsed.has(it.id);
+  const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
+  tog.onclick = () => { if (!k) return; col ? collapsed.delete(it.id) : collapsed.add(it.id); lsSet('in.collapsed', [...collapsed]); render(); };
+  const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
+  dot.onclick = () => { location.hash = encodeURIComponent(it.id); };
+  const box = document.createElement('span'); box.className = 'box'; box.textContent = s === 'done' ? '✓' : '';
+  box.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleBox(it); save(it); }); render(); };
+  const mk = document.createElement('span'); mk.className = 'mk';
+  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : 'LATER';
+  mk.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleNow(it); save(it); }); render(); };
+  const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.textContent = it.title;
+  t.addEventListener('input', () => onText(it.id, t));
+  t.addEventListener('keydown', e => onKey(e, it.id, t));
+  t.addEventListener('focus', () => { focusId = it.id; showTb(true); });
+  t.addEventListener('blur', () => setTimeout(() => { if (!document.activeElement || !document.activeElement.classList.contains('t')) showTb(false); }, 150));
+  t.addEventListener('paste', e => onPaste(e, it.id, t));
+  row.append(tog, dot, box, mk, t);
+  if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'due'; d.textContent = it.due.slice(5).replace('-', '/'); row.appendChild(d); }
+  const el = elapsed(it); if (el) { const e2 = document.createElement('span'); e2.className = 'el'; e2.textContent = el; row.appendChild(e2); }
+  wrap.appendChild(row);
+  if (it.body) { const b = document.createElement('div'); b.className = 'bd'; b.textContent = it.body; wrap.appendChild(b); }
+  if (k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of kids(it.id)) ch.appendChild(node(c)); wrap.appendChild(ch); }
+  return wrap;
+}
+function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
+function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; const r = sel.getRangeAt(0); const pre = r.cloneRange(); pre.selectNodeContents(t); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
+function focusItem(id, off) {
+  const t = elOf(id); if (!t) return; t.focus();
+  const len = t.textContent.length; off = Math.max(0, Math.min(off == null ? len : off, len));
+  const r = document.createRange(); const tn = t.firstChild;
+  if (tn && tn.nodeType === 3) r.setStart(tn, off); else r.setStart(t, 0);
+  r.collapse(true); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  focusId = id; focusOff = off;
+}
+function visibleOrder() { return [...document.querySelectorAll('.row')].map(r => r.dataset.id); }
+
+// ---------- typing ----------
+const textTimers = {};
+function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
+  clearTimeout(textTimers[id]);
+  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it) return; const v = t.textContent.replace(/\n/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
+}
+function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\n/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
+function siblingsOf(it) { return kids(it.parent); }
+function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
+function insertAfter(ref, it) { // place it right after ref among ref's siblings
+  const sib = siblingsOf(ref); const i = sib.findIndex(x => x.id === ref.id); sib.splice(i + 1, 0, it); it.parent = ref.parent; renumber(sib);
+}
+function onKey(e, id, t) {
+  if (e.isComposing || e.keyCode === 229) return;
+  const it = items.get(id);
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault(); const off = caret(t);
+    act(() => {
+      flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
+      nw.title = text.slice(off); touch(it); it.title = text.slice(0, off); save(it);
+      if (off === text.length && hasKids(id) && !collapsed.has(id)) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
+      else insertAfter(it, nw);
+      save(nw); focusId = nw.id; focusOff = 0;
+    });
+    render(); return;
+  }
+  if (e.key === 'Tab') { e.preventDefault(); doAction(e.shiftKey ? 'out' : 'in'); return; }
+  if (e.key === 'Backspace' && caret(t) === 0 && getSelection().isCollapsed) {
+    const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1];
+    if (hasKids(id) || !prevId) return;
+    e.preventDefault(); const prev = items.get(prevId);
+    act(() => { flushText(id); const pl = prev.title.length; touch(prev); prev.title += it.title; save(prev); touch(it); it.deletedAt = nowIso(); save(it); focusId = prevId; focusOff = pl; });
+    render(); return;
+  }
+  if (e.key === 'ArrowUp' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('up'); return; }
+  if (e.key === 'ArrowDown' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('down'); return; }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doAction('check'); return; }
+}
+function onPaste(e, id, t) {
+  const txt = (e.clipboardData || window.clipboardData).getData('text');
+  if (!txt || !/\n/.test(txt)) return;
+  e.preventDefault(); const lines = txt.replace(/\r/g, '').split('\n').filter(s => s.trim() !== '');
+  act(() => {
+    flushText(id); let ref = items.get(id); const off = caret(t); const head = ref.title.slice(0, off), tail = ref.title.slice(off);
+    touch(ref); ref.title = head + lines[0]; save(ref);
+    for (let i = 1; i < lines.length; i++) { const nw = blank(newId()); touch(nw); nw.title = lines[i]; insertAfter(ref, nw); save(nw); ref = nw; }
+    if (tail) { touch(ref); ref.title += tail; save(ref); }
+    focusId = ref.id; focusOff = ref.title.length - tail.length;
+  });
+  render();
+}
+
+// ---------- toolbar actions ----------
+function doAction(a) {
+  if (a === 'kb') { document.activeElement && document.activeElement.blur(); showTb(false); return; }
+  if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
+  const id = focusId; const it = items.get(id); if (!it) return;
+  const t = elOf(id); focusOff = t ? caret(t) : 0;
+  if (a === 'detail') { flushText(id); document.activeElement && document.activeElement.blur(); openSheet(id); return; }
+  act(() => {
+    flushText(id);
+    const sib = siblingsOf(it); const i = sib.findIndex(x => x.id === id);
+    if (a === 'in') {
+      if (i <= 0) return; const prev = sib[i - 1]; const ks = kids(prev.id);
+      touch(it); it.parent = prev.id; it.order = String(ks.length ? num(ks[ks.length - 1].order) + 1 : 1); save(it);
+      if (collapsed.has(prev.id)) { collapsed.delete(prev.id); lsSet('in.collapsed', [...collapsed]); }
+    } else if (a === 'out') {
+      if (!it.parent || it.parent === root) return; const par = items.get(it.parent);
+      const psib = siblingsOf(par); const pi = psib.findIndex(x => x.id === par.id);
+      touch(it); it.parent = par.parent; psib.splice(pi + 1, 0, it); renumber(psib); save(it);
+    } else if (a === 'up' || a === 'down') {
+      const j = a === 'up' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return;
+      [sib[i], sib[j]] = [sib[j], sib[i]]; renumber(sib);
+    } else if (a === 'check') { touch(it); cycleCheck(it); save(it); }
+  });
+  render();
+}
+function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
+function placeTb() {
+  const vv = window.visualViewport; const tb = $('#tb');
+  if (!vv) { tb.style.bottom = '0px'; return; }
+  const gap = window.innerHeight - vv.height - vv.offsetTop;
+  tb.style.bottom = Math.max(0, gap) + 'px';
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', placeTb); visualViewport.addEventListener('scroll', placeTb); }
+for (const b of document.querySelectorAll('#tb button')) {
+  b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard open
+  b.addEventListener('mousedown', e => e.preventDefault());
+  b.addEventListener('click', () => doAction(b.dataset.a));
+}
+
+// ---------- detail sheet ----------
+let sheetId = null;
+function openSheet(id) {
+  const it = items.get(id); sheetId = id;
+  $('#fTitle').value = it.title; $('#fBody').value = it.body; $('#fStatus').value = it.status; $('#fDue').value = it.due;
+  $('#sheet').classList.add('on');
+}
+function closeSheet() { $('#sheet').classList.remove('on'); sheetId = null; }
+$('#fClose').onclick = closeSheet;
+$('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+$('#fSave').onclick = () => {
+  const it = items.get(sheetId); const due = $('#fDue').value;
+  if (due && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(due)) { toast('日付の形が正しくありません'); return; }
+  act(() => {
+    touch(it); const prevStatus = it.status;
+    it.title = $('#fTitle').value.replace(/\n/g, ''); it.body = $('#fBody').value; it.status = $('#fStatus').value; it.due = due;
+    if (it.status !== prevStatus) { if (it.status === '' ) it.check = ''; else if (it.status !== '完了' && it.check === '済') it.check = '未'; if (it.status === '進行中') it.startedAt = nowIso(); }
+    applyRules(it); save(it);
+  });
+  closeSheet(); render();
+};
+$('#fZoom').onclick = () => { const id = sheetId; closeSheet(); location.hash = encodeURIComponent(id); };
+$('#fTrash').onclick = () => {
+  const id = sheetId; const n = countDesc(id);
+  if (n && !confirm('子の項目 ' + n + ' 件もいっしょにゴミ箱へ移します。よろしいですか？')) return;
+  act(() => trashTree(id)); closeSheet(); render();
+  toast('ゴミ箱へ移しました', '元に戻す', undo);
+};
+function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
+function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
+window.addEventListener('hashchange', () => { root = decodeURIComponent(location.hash.slice(1)) || ''; focusId = null; render(); });
+
+// ---------- Store: Google Sheets (swap this section to change storage) ----------
+let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0;
+const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONF.sheetId;
+function setSync(s) { $('#sync').textContent = s; }
+async function api(path, opt) {
+  if (!token) throw new Error('auth');
+  const r = await fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
+  if (r.status === 401) { token = null; $('#btnConn').hidden = false; throw new Error('auth'); }
+  if (!r.ok) throw new Error('http ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return r.json();
+}
+function toRow(it) { return COLS.map(c => it[c] == null ? '' : String(it[c])); }
+function fromRow(r) { const o = {}; COLS.forEach((c, i) => o[c] = r[i] == null ? '' : String(r[i])); return o; }
+async function pull() {
+  const j = await api('/values/' + encodeURIComponent(CONF.sheet + '!A2:' + LASTCOL), { method: 'GET' });
+  const rows = j.values || []; rowOf = {};
+  lsSet('in.pulled', true);
+  rows.forEach((r, i) => {
+    const it = fromRow(r); if (!it.id) return; rowOf[it.id] = i + 2;
+    const loc = items.get(it.id);
+    if (dirty.has(it.id)) return;                      // local change not sent yet wins
+    if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
+  });
+  persist();
+}
+async function push() {
+  const ids = [...dirty]; if (!ids.length) return;
+  const upd = [], add = [];
+  for (const id of ids) { const it = items.get(id); if (!it) continue; (rowOf[id] ? upd : add).push(it); }
+  if (upd.length) await api('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: upd.map(it => ({ range: CONF.sheet + '!A' + rowOf[it.id] + ':' + LASTCOL + rowOf[it.id], values: [toRow(it)] })) }) });
+  if (add.length) {
+    const j = await api('/values/' + encodeURIComponent(CONF.sheet + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: add.map(toRow) }) });
+    const m = /!A(\d+)/.exec(j.updates && j.updates.updatedRange || ''); if (m) add.forEach((it, k) => rowOf[it.id] = +m[1] + k);
+  }
+  // only clear what was sent and not changed again meanwhile
+  const sent = new Map([...upd, ...add].map(it => [it.id, it.updatedAt]));
+  for (const [id, at] of sent) if (items.get(id).updatedAt === at) dirty.delete(id);
+  persist();
+}
+async function sync() {
+  if (syncing || !token) return; syncing = true; setSync('同期中…');
+  try { if (!Object.keys(rowOf).length) await pull(); await push(); await pull(); setSync(dirty.size ? '未送信 ' + dirty.size : '保存済み'); if (!document.activeElement || !document.activeElement.classList.contains('t')) render(); }
+  catch (e) { setSync(e.message === 'auth' ? '未接続' : '送信待ち（' + dirty.size + '）'); if (e.message !== 'auth') console.warn(e); }
+  finally { syncing = false; }
+}
+function scheduleSync() { setSync(token ? '未送信 ' + dirty.size : (dirty.size ? '端末内に保存（' + dirty.size + '）' : '')); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
+function login(prompt) {
+  if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {
+    if (r.error) { toast('サインインできませんでした：' + r.error); return; }
+    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; sync();
+    setTimeout(() => { token = null; $('#btnConn').hidden = false; setSync('再接続が必要'); }, (r.expires_in - 60) * 1000);
+  } });
+  tokenClient.requestAccessToken({ prompt: prompt || '' });
+}
+$('#btnLogin').onclick = () => login('select_account');
+$('#btnConn').onclick = () => login('');
+window.addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+setInterval(() => { if (!dirty.size) sync(); }, 60000);
+setInterval(() => { for (const r of document.querySelectorAll('.row')) { const it = items.get(r.dataset.id); if (it && state(it) === 'now') { const e = r.querySelector('.el'); if (e) e.textContent = elapsed(it); } } }, 15000);
+
+// ---------- start ----------
+if (!lsGet('in.signedIn', false) && !items.size) { $('#login').hidden = false; $('#list').hidden = true; $('#btnLogin').addEventListener('click', () => { $('#list').hidden = false; }); }
+else { $('#btnConn').hidden = false; }
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
