@@ -139,11 +139,17 @@ function node(it) {
   mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
   mk.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleNow(it); save(it); }); render(); };
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
-  t.addEventListener('input', e => {
-    onText(it.id, t);
-    if (!e.isComposing && (e.data === '/' || e.data === '／')) { openCmd(it.id, caret(t) - 1); return; }
-    if (cmd && cmd.id === it.id) { const q = cmdQuery(t); if (q === null) closeCmd(); else { cmd.sel = 0; fillCmd(q); } }
-  });
+  // the ⌘ menu opens when the character just typed before the caret is "/" or "／".
+  // (iPhone's Japanese keyboard sends it through text composition, so the typed key itself can't be relied on)
+  let lastLen = it.title.length;
+  const slashCheck = () => {
+    const txt = t.textContent, grew = txt.length > lastLen; lastLen = txt.length;
+    if (cmd && cmd.id === it.id) { const q = cmdQuery(t); if (q === null) closeCmd(); else { cmd.end = cmd.start + 1 + q.length; cmd.sel = 0; fillCmd(q); } return; }
+    if (!grew) return; const off = caret(t);
+    if (off > 0 && /[\/／]/.test(txt[off - 1])) openCmd(it.id, off - 1);
+  };
+  t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
+  t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = items.get(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
   t.addEventListener('blur', () => { setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120); if (pickerOpen) return; flushText(it.id); const cur = items.get(it.id); if (cur) paint(t, cur.title); });
@@ -338,7 +344,7 @@ const CMDS = [
 ];
 let cmd = null; // { id, start, sel }
 function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
-function openCmd(id, start) { cmd = { id, start, sel: 0 }; fillCmd(''); $('#cmd').classList.add('on'); }
+function openCmd(id, start) { cmd = { id, start, end: start + 1, sel: 0 }; fillCmd(''); $('#cmd').classList.add('on'); }
 function closeCmd() { cmd = null; $('#cmd').classList.remove('on'); }
 function cmdMatches(q) { // best matches first: name, then a word that starts with q, then anything containing q
   q = (q || '').toLowerCase(); if (!q) return CMDS;
@@ -355,17 +361,18 @@ function fillCmd(q) {
     d.addEventListener('mousedown', e => e.preventDefault());
     if (c.date) { // a real date input over the item, so iPhone opens its date picker
       const inp = document.createElement('input'); inp.type = 'date'; inp.className = 'cdate';
-      inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id) { stripSlash(); inp.dataset.id = id; inp.value = items.get(id).due || ''; } closeCmd(); });
-      inp.addEventListener('change', () => { const it = items.get(inp.dataset.id); if (!it) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); focusId = it.id; render(); });
+      inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id && !inp.dataset.id) { stripSlash(); inp.dataset.id = id; inp.value = items.get(id).due || ''; } });
+      inp.addEventListener('blur', () => setTimeout(() => { closeCmd(); render(); }, 300));
+      inp.addEventListener('change', () => { const it = items.get(inp.dataset.id); if (!it || !inp.value) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); });
       d.appendChild(inp);
     } else d.addEventListener('click', () => runCmd(c));
     box.appendChild(d);
   });
 }
 function stripSlash() { // take the typed "/..." out of the row; returns where it started
-  const t = elOf(cmd.id); const it = items.get(cmd.id); const end = Math.max(caret(t), cmd.start + 1);
-  const txt = t.textContent.slice(0, cmd.start) + t.textContent.slice(end);
-  t.textContent = txt; clearTimeout(textTimers[cmd.id]);
+  const t = elOf(cmd.id); const it = items.get(cmd.id); const raw = it.title; const end = Math.max(cmd.end || 0, cmd.start + 1);
+  const src = t.dataset.painted ? raw : t.textContent; const txt = src.slice(0, cmd.start) + src.slice(end);
+  if (!t.dataset.painted) t.textContent = txt; clearTimeout(textTimers[cmd.id]);
   act(() => { touch(it); it.title = txt.replace(/\u200b/g, ''); save(it); });
   return cmd.start;
 }
