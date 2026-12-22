@@ -49,7 +49,16 @@ function act(fn) { // one user action = one undo step
   pending = new Map();
   try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; } pending = null; }
 }
-function save(it) { it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync(); }
+function save(it) {
+  if (draft === it) {
+    touch(it);
+    const last = kids(it.parent).at(-1);
+    if (last) it.order = String(num(last.order) + 1);
+    elOf(it.id)?.removeAttribute('data-draft');
+    draft = null;
+  }
+  it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
+}
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
   for (const [id, before] of snap) {
@@ -107,16 +116,32 @@ function applyRules(it) {
 // ---------- view ----------
 let root = decodeURIComponent(location.hash.slice(1)) || '';
 let focusId = null, focusOff = 0;
+let draft = null, clearingList = false;
+const isDraft = id => draft !== null && draft.id === id;
+const editableItem = id => isDraft(id) ? draft : items.get(id);
 function render() {
+  if (draft) flushText(draft.id);
   if (root && !alive(items.get(root))) root = '';
-  const list = $('#list'); list.textContent = '';
+  const list = $('#list');
+  // Removing a focused editor can fire blur before the old DOM is detached.
+  clearingList = true;
+  list.textContent = '';
+  clearingList = false;
   const canvasMode = !!root && CanvasStage.mode(root) === 'canvas';
   CanvasStage.controls(root, canvasMode);
   list.style.display = canvasMode ? 'none' : '';
+  if (canvasMode || draft?.parent !== root) draft = null;
   if (!canvasMode) {
     CanvasStage.hide();
     const top = kids(root);
-    if (!top.length && (lsGet('in.pulled', false) || root)) { const it = blank(newId()); it.parent = root; it.order = '1'; act(() => { touch(it); save(it); }); top.push(it); }
+    if (!top.length && (lsGet('in.pulled', false) || root)) {
+      if (!draft) { draft = blank(newId()); draft.parent = root; draft.order = '1'; }
+      top.push(draft);
+    } else if (pickerOpen && isDraft(pickFor)) {
+      top.push(draft);
+    } else {
+      draft = null;
+    }
     for (const it of top) list.appendChild(node(it));
     if (root) list.appendChild(backlinks(root));
   }
@@ -129,7 +154,7 @@ function render() {
   }
   $('#title').textContent = root ? (items.get(root).title || '（無題）') : 'INDRANOTE';
   if (canvasMode) CanvasStage.draw(root);
-  else if (focusId) focusItem(focusId, focusOff);
+  else if (focusId && !pickerOpen) focusItem(focusId, focusOff);
 }
 // rows elsewhere that link to [[id]] or show ((id)) — like Logseq's "Linked References"
 function backlinks(id) {
@@ -150,19 +175,38 @@ function backlinks(id) {
 function node(it) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
-  const s = state(it);
-  if (s !== 'none') row.classList.add('has-mk'); if (s === 'done') row.classList.add('done'); if (s === 'cancel') row.classList.add('cancel');
   const k = hasKids(it.id), col = collapsed.has(it.id);
   const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
   tog.onclick = () => { if (!k) return; col ? collapsed.delete(it.id) : collapsed.add(it.id); lsSet('in.collapsed', [...collapsed]); render(); };
   const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
-  dot.onclick = () => { location.hash = encodeURIComponent(it.id); };
-  const box = document.createElement('span'); box.className = 'box'; box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
-  box.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleBox(it); save(it); }); render(); };
+  dot.onclick = () => { if (!isDraft(it.id)) location.hash = encodeURIComponent(it.id); };
+  const box = document.createElement('span'); box.className = 'box';
   const mk = document.createElement('span'); mk.className = 'mk';
-  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
-  mk.onpointerdown = e => { e.preventDefault(); act(() => { touch(it); toggleNow(it); save(it); }); render(); };
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
+  if (isDraft(it.id)) t.dataset.draft = '';
+  const due = document.createElement('span'); due.className = 'due';
+  const time = document.createElement('span'); time.className = 'el';
+  const updateMarkers = () => {
+    const current = editableItem(it.id);
+    const s = state(current);
+    row.classList.toggle('has-mk', s !== 'none');
+    row.classList.toggle('done', s === 'done');
+    row.classList.toggle('cancel', s === 'cancel');
+    box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
+    mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
+    due.textContent = (current.due || '').slice(5).replace('-', '/');
+    due.hidden = !current.due || s === 'done';
+    time.textContent = elapsed(current);
+    time.hidden = !time.textContent;
+  };
+  const updateTask = toggle => {
+    const current = editableItem(it.id);
+    act(() => { touch(current); toggle(current); save(current); });
+    updateMarkers();
+  };
+  onOutlineClick(box, () => updateTask(toggleBox));
+  onOutlineClick(mk, () => updateTask(toggleNow));
+  updateMarkers();
   // the ⌘ menu opens when the character just typed before the caret is "/" or "／".
   // (iPhone's Japanese keyboard sends it through text composition, so the typed key itself can't be relied on)
   let lastLen = it.title.length;
@@ -175,13 +219,15 @@ function node(it) {
   t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
-  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = items.get(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
-  t.addEventListener('blur', () => { setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120); if (pickerOpen) return; flushText(it.id); const cur = items.get(it.id); if (cur) paint(t, cur.title); });
+  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
+  t.addEventListener('blur', () => { setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120); if (pickerOpen || clearingList) return; flushText(it.id); const cur = editableItem(it.id); if (cur) paint(t, cur.title); });
   t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && (!a || !(a.classList.contains('t') || a.id === 'dueIn'))) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
-  row.append(tog, dot, box, mk, t);
-  if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'due'; d.textContent = it.due.slice(5).replace('-', '/'); row.appendChild(d); }
-  const el = elapsed(it); if (el) { const e2 = document.createElement('span'); e2.className = 'el'; e2.textContent = el; row.appendChild(e2); }
+  t.addEventListener('drop', e => {
+    if (!hasImage(e.dataTransfer)) return;
+    e.preventDefault(); toast(imageNotice);
+  });
+  row.append(tog, dot, box, mk, t, due, time);
   wrap.appendChild(row);
   if (k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of kids(it.id)) ch.appendChild(node(c)); wrap.appendChild(ch); }
   return wrap;
@@ -189,6 +235,28 @@ function node(it) {
 function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
 // [[ID]] = link to another row, ((ID)) = show another row's text here. Shown as raw text while editing (as in Logseq).
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
+let outlinePress = null;
+document.addEventListener('pointerdown', e => {
+  const target = e.target.closest?.('.lnk, .emb, .box, .mk');
+  if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  else if (outlinePress) outlinePress.moved = true;
+}, true);
+function trackOutlinePress(e) {
+  const p = outlinePress;
+  if (p?.id === e.pointerId && (e.type === 'pointercancel' || Math.hypot(e.clientX - p.x, e.clientY - p.y) >= 8)) p.moved = true;
+}
+for (const event of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(event, trackOutlinePress, true);
+function onOutlineClick(target, action) {
+  const keepFocus = e => { e.preventDefault(); e.stopPropagation(); };
+  target.onpointerdown = keepFocus;
+  target.onmousedown = keepFocus;
+  target.onclick = e => {
+    e.stopPropagation();
+    const moved = e.detail && outlinePress?.target === target && outlinePress.moved;
+    outlinePress = null;
+    if (!moved) action();
+  };
+}
 function paint(t, text) {
   if (!REF.test(text)) { t.textContent = text; delete t.dataset.painted; return; }
   REF.lastIndex = 0; t.textContent = ''; let last = 0, m;
@@ -196,7 +264,7 @@ function paint(t, text) {
     if (m.index > last) t.append(text.slice(last, m.index));
     const id = m[1] || m[2], ref = items.get(id), sp = document.createElement('span');
     sp.className = m[1] ? 'lnk' : 'emb'; sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
-    sp.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); if (alive(ref)) location.hash = encodeURIComponent(id); };
+    onOutlineClick(sp, () => { if (alive(items.get(id))) location.hash = encodeURIComponent(id); });
     t.appendChild(sp); last = m.index + m[0].length;
   }
   if (last < text.length) t.append(text.slice(last));
@@ -206,20 +274,73 @@ function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; c
 function focusItem(id, off) {
   const t = elOf(id); if (!t) return; t.focus();
   const len = t.textContent.length; off = Math.max(0, Math.min(off == null ? len : off, len));
-  const r = document.createRange(); const tn = t.firstChild;
-  if (tn && tn.nodeType === 3) r.setStart(tn, off); else r.setStart(t, 0);
+  const r = document.createRange();
+  const walker = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+  let remaining = off, tn = walker.nextNode();
+  while (tn && remaining > tn.length) { remaining -= tn.length; tn = walker.nextNode(); }
+  if (tn) r.setStart(tn, remaining); else r.setStart(t, 0);
   r.collapse(true); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   focusId = id; focusOff = off;
 }
 function visibleOrder() { return [...document.querySelectorAll('.row')].map(r => r.dataset.id); }
 
+// Measure the raw editor text after focus has expanded any link markup.
+function caretPositions(t) {
+  const positions = [];
+  const walker = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+  const r = document.createRange();
+  let offset = 0;
+  for (let tn = walker.nextNode(); tn; tn = walker.nextNode()) {
+    const nodeStart = offset;
+    for (const char of tn.data) {
+      r.setStart(tn, offset - nodeStart);
+      r.setEnd(tn, offset - nodeStart + char.length);
+      const rect = r.getClientRects()[0];
+      if (rect?.height) {
+        positions.push({ offset, x: rect.left, y: rect.top });
+        if (char !== '\n') positions.push({ offset: offset + char.length, x: rect.right, y: rect.top });
+      }
+      offset += char.length;
+    }
+  }
+  return positions;
+}
+function moveBetweenRows(e, id, t) {
+  const sel = getSelection();
+  if (cmd || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !sel.isCollapsed || !sel.rangeCount || !t.contains(sel.anchorNode)) return;
+  const direction = e.key === 'ArrowUp' ? -1 : 1;
+  const here = sel.getRangeAt(0).getClientRects()[0];
+  if (here?.height && caretPositions(t).some(p => (p.y - here.top) * direction > 1)) return;
+  const order = visibleOrder();
+  const nextId = order[order.indexOf(id) + direction];
+  if (!nextId) return;
+  e.preventDefault();
+  const offset = caret(t);
+  focusItem(nextId, offset);
+  if (!here?.height) return;
+  const positions = caretPositions(elOf(nextId));
+  if (!positions.length) return;
+  const edge = positions.reduce((y, p) => direction < 0 ? Math.max(y, p.y) : Math.min(y, p.y), positions[0].y);
+  const nearest = positions.filter(p => Math.abs(p.y - edge) <= 1)
+    .reduce((a, b) => Math.abs(b.x - here.left) < Math.abs(a.x - here.left) ? b : a);
+  focusItem(nextId, nearest.offset);
+}
+
 // ---------- typing ----------
 const textTimers = {};
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   clearTimeout(textTimers[id]);
-  textTimers[id] = setTimeout(() => { const it = items.get(id); if (!it || t.dataset.painted) return; const v = t.textContent.replace(/\u200b/g, ''); if (v === it.title) return; act(() => { touch(it); it.title = v; save(it); }); }, 400);
+  textTimers[id] = setTimeout(() => act(() => flushText(id, t)), 400);
 }
-function flushText(id) { const t = elOf(id); const it = items.get(id); if (t && it && !t.dataset.painted) { clearTimeout(textTimers[id]); const v = t.textContent.replace(/\u200b/g, ''); if (v !== it.title) { touch(it); it.title = v; save(it); } } }
+function flushText(id, t = elOf(id)) {
+  const it = editableItem(id);
+  if (!t || !it || t.dataset.painted) return;
+  clearTimeout(textTimers[id]);
+  const v = t.textContent.replace(/\u200b/g, '');
+  if (v === it.title) return;
+  const write = () => { touch(it); it.title = v; save(it); };
+  if (isDraft(id) && !pending) act(write); else write();
+}
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
 function insertAfter(ref, it) { // place it right after ref among ref's siblings
@@ -233,7 +354,7 @@ function onKey(e, id, t) {
     if (e.key === 'Enter') { e.preventDefault(); if (list[cmd.sel] && !list[cmd.sel].date) runCmd(list[cmd.sel]); return; }
     if (e.key === 'Escape') { e.preventDefault(); closeCmd(); return; }
   }
-  const it = items.get(id);
+  const it = editableItem(id);
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault(); const off = caret(t);
     act(() => {
@@ -248,6 +369,7 @@ function onKey(e, id, t) {
   if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); insertBreak(); return; }
   if (e.key === 'Tab') { e.preventDefault(); doAction(e.shiftKey ? 'out' : 'in'); return; }
   if (e.key === 'Backspace' && caret(t) === 0 && getSelection().isCollapsed) {
+    if (isDraft(id)) return;
     const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1];
     if (hasKids(id) || !prevId) return;
     e.preventDefault(); const prev = items.get(prevId);
@@ -257,13 +379,40 @@ function onKey(e, id, t) {
   if (e.key === 'ArrowUp' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('up'); return; }
   if (e.key === 'ArrowDown' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('down'); return; }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doAction('check'); return; }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') moveBetweenRows(e, id, t);
+}
+const imageNotice = '画像はまだ保存できません';
+new MutationObserver(records => {
+  let removed = false;
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const images = node.matches('img') ? [node] : node.querySelectorAll('img');
+      for (const image of images) {
+        if (!image.closest('.t')) continue;
+        image.remove();
+        removed = true;
+      }
+    }
+  }
+  if (removed) toast(imageNotice);
+}).observe($('#list'), { childList: true, subtree: true });
+function hasImage(data) {
+  return Array.from(data?.items || []).some(item => item.type.startsWith('image/')) ||
+    Array.from(data?.files || []).some(file => file.type.startsWith('image/')) ||
+    /<img[\s/>]/i.test(data?.getData('text/html') || '');
 }
 function onPaste(e, id, t) {
-  const txt = (e.clipboardData || window.clipboardData).getData('text');
-  if (!txt || !/\n/.test(txt)) return;
-  e.preventDefault(); const lines = txt.replace(/\r/g, '').split('\n').filter(s => s.trim() !== '');
+  e.preventDefault();
+  const data = e.clipboardData || window.clipboardData;
+  if (hasImage(data)) toast(imageNotice);
+  const txt = data?.getData('text/plain') || data?.getData('text');
+  if (!txt) return;
+  if (!txt.includes('\n')) { document.execCommand('insertText', false, txt); return; }
+  const lines = txt.replace(/\r/g, '').split('\n').filter(s => s.trim() !== '');
+  if (!lines.length) return;
   act(() => {
-    flushText(id); let ref = items.get(id); const off = caret(t); const head = ref.title.slice(0, off), tail = ref.title.slice(off);
+    flushText(id); let ref = editableItem(id); const off = caret(t); const head = ref.title.slice(0, off), tail = ref.title.slice(off);
     touch(ref); ref.title = head + lines[0]; save(ref);
     for (let i = 1; i < lines.length; i++) { const nw = blank(newId()); touch(nw); nw.title = lines[i]; insertAfter(ref, nw); save(nw); ref = nw; }
     if (tail) { touch(ref); ref.title += tail; save(ref); }
@@ -280,7 +429,7 @@ function doAction(a) {
   if (a === 'br') { insertBreak(); return; }
   if (a === 'lnk' || a === 'emb') { openPicker(a); return; }
   if (a === 'cmd') { const t = focusId && elOf(focusId); if (!t) return; const off = caret(t); t.textContent = t.textContent.slice(0, off) + '/' + t.textContent.slice(off); focusItem(focusId, off + 1); onText(focusId, t); openCmd(focusId, off); return; }
-  const id = focusId; const it = items.get(id); if (!it) return;
+  const id = focusId; const it = editableItem(id); if (!it || (isDraft(id) && ['del', 'in', 'out', 'up', 'down'].includes(a))) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'del') { // the row and its children go to the trash; can be undone
     flushText(id); const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1] || vis[vis.indexOf(id) + 1] || null;
@@ -314,9 +463,10 @@ function insertBreak() { // a line break inside the same row (Logseq: soft line 
 }
 // calendar button: a real date input lies over the button, so iPhone opens its own date picker
 const dueInput = $('#dueIn');
-dueInput.addEventListener('focus', () => { const it = items.get(focusId); dueInput.dataset.id = focusId || ''; dueInput.value = it && it.due || ''; });
+dueInput.addEventListener('focus', () => { const it = editableItem(focusId); dueInput.dataset.id = focusId || ''; dueInput.value = it && it.due || ''; });
 dueInput.addEventListener('change', () => {
-  const it = items.get(dueInput.dataset.id); if (!it) return; const v = dueInput.value;
+  const it = editableItem(dueInput.dataset.id); if (!it) return; const v = dueInput.value;
+  if (!v && isDraft(it.id)) return;
   if (v && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(v)) { toast('日付の形が正しくありません'); return; }
   act(() => { flushText(it.id); touch(it); it.due = v; applyRules(it); save(it); });
   render(); toast(v ? '期日 ' + v.slice(5).replace('-', '/') + ' にしました' : '期日を消しました');
@@ -344,7 +494,7 @@ function fillPicker() {
   if (!list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = '見つかりません'; ul.appendChild(li); }
 }
 function pickRow(id) {
-  const it = items.get(pickFor); if (!it) { closePicker(false); return; }
+  const it = editableItem(pickFor); if (!it) { closePicker(false); return; }
   const tok = pickKind === 'lnk' ? '[[' + id + ']]' : '((' + id + '))';
   act(() => { touch(it); it.title = it.title.slice(0, pickOff) + tok + it.title.slice(pickOff); save(it); });
   const off = pickOff + tok.length; closePicker(false); focusId = it.id; focusOff = off; render();
@@ -385,16 +535,16 @@ function fillCmd(q) {
     d.addEventListener('mousedown', e => e.preventDefault());
     if (c.date) { // a real date input over the item, so iPhone opens its date picker
       const inp = document.createElement('input'); inp.type = 'date'; inp.className = 'cdate';
-      inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id && !inp.dataset.id) { stripSlash(); inp.dataset.id = id; inp.value = items.get(id).due || ''; } });
+      inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id && !inp.dataset.id) { stripSlash(); inp.dataset.id = id; inp.value = editableItem(id).due || ''; } });
       inp.addEventListener('blur', () => setTimeout(() => { closeCmd(); render(); }, 300));
-      inp.addEventListener('change', () => { const it = items.get(inp.dataset.id); if (!it || !inp.value) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); });
+      inp.addEventListener('change', () => { const it = editableItem(inp.dataset.id); if (!it || !inp.value) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); });
       d.appendChild(inp);
     } else d.addEventListener('click', () => runCmd(c));
     box.appendChild(d);
   });
 }
 function stripSlash() { // take the typed "/..." out of the row; returns where it started
-  const t = elOf(cmd.id); const it = items.get(cmd.id); const raw = it.title; const end = Math.max(cmd.end || 0, cmd.start + 1);
+  const t = elOf(cmd.id); const it = editableItem(cmd.id); const raw = it.title; const end = Math.max(cmd.end || 0, cmd.start + 1);
   const src = t.dataset.painted ? raw : t.textContent; const txt = src.slice(0, cmd.start) + src.slice(end);
   if (!t.dataset.painted) t.textContent = txt; clearTimeout(textTimers[cmd.id]);
   act(() => { touch(it); it.title = txt.replace(/\u200b/g, ''); save(it); });
@@ -402,7 +552,7 @@ function stripSlash() { // take the typed "/..." out of the row; returns where i
 }
 function runCmd(c) {
   if (!cmd) return; const id = cmd.id, at = stripSlash(); closeCmd();
-  const it = items.get(id);
+  const it = editableItem(id);
   if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
   // merge with the undo step of stripping the slash, so one 取消 undoes both
   const snap = undoStack.pop(); pending = snap || new Map();

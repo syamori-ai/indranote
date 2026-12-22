@@ -32,12 +32,14 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .done .mk{display:none}
 .t{flex:1;min-height:28px;padding:1px 2px;outline:none;word-break:break-word;white-space:pre-wrap}
 .t:empty::before{content:"\200b"}
+.t[data-draft]:empty:not(:focus)::before{content:"ここに入力";color:#aaa;pointer-events:none}
 .done .t{text-decoration:line-through;color:#999}
 .el{flex:none;font-size:13px;color:var(--sub);margin:3px 4px 0 6px}
 .due{flex:none;font-size:12px;color:#b05a2f;margin:4px 4px 0 6px}
 .ch{margin-left:20px;border-left:1px solid var(--line);padding-left:2px}
 #tb{position:fixed;left:0;right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
 #tb.on{display:flex}
+#tb::after{content:"";position:absolute;top:100%;left:0;right:0;height:320px;background:#f3f3f3;pointer-events:none}
 #tbs{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #tbs::-webkit-scrollbar{display:none}
 #tb button{flex:none;width:52px;height:var(--tb);border:0;background:none;font-size:20px;color:#333;padding:0}
@@ -121,7 +123,7 @@ body.canvas-mode{overflow:hidden}
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="canvas.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

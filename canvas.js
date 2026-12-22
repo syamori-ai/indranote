@@ -80,6 +80,13 @@ const CanvasStage = (() => {
     c.append(t, meta, h);
     return c;
   }
+  function stackCards() {
+    // Stable sort keeps outline order for equal timestamps and for automatic placements.
+    const cards = [...world.children];
+    const timestamp = card => getPlacement(mapId, card.dataset.id)?.updatedAt || '';
+    cards.sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
+    cards.forEach((card, i) => { card.style.zIndex = i + 1; });
+  }
   function draw(id) {
     if (!viewport) {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
@@ -114,6 +121,7 @@ const CanvasStage = (() => {
       putPlacement(p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
+    stackCards();
   }
   function hide() {
     if (viewport) { revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
@@ -151,7 +159,7 @@ const CanvasStage = (() => {
     view.scale = n; apply();
   }
   function revert() {
-    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); }
+    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); drag.card.style.zIndex = drag.z; }
     drag = null;
   }
   function down(e) {
@@ -166,7 +174,7 @@ const CanvasStage = (() => {
     const card = e.target.closest('.canvas-card');
     const base = card && getPlacement(mapId, card.dataset.id);
     drag = {id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
-      resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,current:null};
+      resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -177,6 +185,7 @@ const CanvasStage = (() => {
     if (!drag || drag.id !== e.pointerId || pinch) return;
     const dx = p.x-drag.start.x, dy = p.y-drag.start.y;
     if (!drag.moved && Math.hypot(dx,dy) < 8) return;
+    if (!drag.moved && drag.card) drag.card.style.zIndex = world.children.length + 1;
     drag.moved = true;
     if (!drag.card) { view.x = drag.x + dx; view.y = drag.y + dy; apply(); return; }
     const cur = {...drag.base};
@@ -199,7 +208,16 @@ const CanvasStage = (() => {
       if (cancelled) { if (!drag.card) { view.x=drag.x; view.y=drag.y; apply(); } revert(); }
       else {
         const d = drag; drag = null;
-        if (d.card && d.moved && d.current) putPlacement({...d.current,updatedAt:nowIso()});
+        if (d.card && d.moved && d.current) {
+          // A drop must sort above the other cards even if the clock ties or runs behind.
+          let at = Date.now();
+          for (const card of world.children) {
+            const previous = Date.parse(getPlacement(mapId, card.dataset.id)?.updatedAt);
+            if (Number.isFinite(previous)) at = Math.max(at, previous + 1);
+          }
+          putPlacement({...d.current,updatedAt:new Date(at).toISOString()});
+          stackCards();
+        }
         else if (d.card && !d.moved) { remember(); deferred = false; location.hash = encodeURIComponent(d.card.dataset.id); return; }
       }
     }
