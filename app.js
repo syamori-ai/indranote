@@ -120,7 +120,8 @@ let draft = null, clearingList = false;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 function render() {
-  if (draft) flushText(draft.id);
+  // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
+  for (const id of Object.keys(textTimers)) act(() => flushText(id));
   if (root && !alive(items.get(root))) root = '';
   const list = $('#list');
   // Removing a focused editor can fire blur before the old DOM is detached.
@@ -330,12 +331,12 @@ function moveBetweenRows(e, id, t) {
 const textTimers = {};
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   clearTimeout(textTimers[id]);
-  textTimers[id] = setTimeout(() => act(() => flushText(id, t)), 400);
+  textTimers[id] = setTimeout(() => { delete textTimers[id]; act(() => flushText(id, t)); }, 400);
 }
 function flushText(id, t = elOf(id)) {
   const it = editableItem(id);
   if (!t || !it || t.dataset.painted) return;
-  clearTimeout(textTimers[id]);
+  clearTimeout(textTimers[id]); delete textTimers[id];
   const v = t.textContent.replace(/\u200b/g, '');
   if (v === it.title) return;
   const write = () => { touch(it); it.title = v; save(it); };
@@ -546,7 +547,7 @@ function fillCmd(q) {
 function stripSlash() { // take the typed "/..." out of the row; returns where it started
   const t = elOf(cmd.id); const it = editableItem(cmd.id); const raw = it.title; const end = Math.max(cmd.end || 0, cmd.start + 1);
   const src = t.dataset.painted ? raw : t.textContent; const txt = src.slice(0, cmd.start) + src.slice(end);
-  if (!t.dataset.painted) t.textContent = txt; clearTimeout(textTimers[cmd.id]);
+  if (!t.dataset.painted) t.textContent = txt; clearTimeout(textTimers[cmd.id]); delete textTimers[cmd.id];
   act(() => { touch(it); it.title = txt.replace(/\u200b/g, ''); save(it); });
   return cmd.start;
 }
