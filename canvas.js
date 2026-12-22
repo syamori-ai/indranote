@@ -1,0 +1,226 @@
+// Stage 1 canvas. All storage and sheet access remain in app.js's Store.
+'use strict';
+const CanvasStage = (() => {
+  const GAP = 16, WIDTH = 200, MIN_W = 120, MIN_H = 48;
+  const pointers = new Map();
+  let mapId = '', viewport, world, view, drag = null, pinch = null, safari = null, deferred = false;
+  let views;
+  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+  const zoom = n => clamp(n, .25, 2);
+  const getViews = () => views || (views = lsGet('in.view', {}));
+  const mode = id => id && getViews()[id]?.mode === 'canvas' ? 'canvas' : 'outline';
+  function remember() {
+    if (!mapId || !view) return;
+    getViews()[mapId] = {mode: 'canvas', x: view.x, y: view.y, scale: view.scale};
+    lsSet('in.view', getViews());
+  }
+  function choose(id, next) {
+    const old = getViews()[id] || {};
+    getViews()[id] = {...old, mode: next};
+    lsSet('in.view', getViews());
+  }
+  function busy() { return pointers.size > 0 || !!safari; }
+  function requestRender() { if (busy()) deferred = true; else render(); }
+  function releaseRender() { if (!busy() && deferred) { deferred = false; render(); } }
+  function apply() {
+    world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+    viewport.style.setProperty('--handle', (44 / view.scale) + 'px');
+    viewport.style.setProperty('--grip', (12 / view.scale) + 'px');
+  }
+  function layoutViewport() {
+    if (!viewport || viewport.hidden) return;
+    viewport.style.top = document.querySelector('#viewSwitch').getBoundingClientRect().bottom + 'px';
+  }
+  function visibleChildren(id) {
+    return kids(id).filter(it => it.title.trim() || hasKids(it.id));
+  }
+  function titleText(it) {
+    return (it.title.trim() ? it.title : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
+      const ref = items.get(a || b);
+      return alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
+    });
+  }
+  function sizeCard(card, p) {
+    card.style.width = (p.w ?? WIDTH) + 'px';
+    card.style.height = p.h == null ? '' : p.h + 'px';
+    const tx = card.querySelector('.canvas-title');
+    tx.textContent = card._text;
+    card.classList.toggle('canvas-sized', p.h != null);
+    if (p.h != null && tx.scrollHeight > tx.clientHeight) {
+      const chars = Array.from(card._text);
+      let lo = 0, hi = chars.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        tx.textContent = chars.slice(0, mid).join('') + '…';
+        if (tx.scrollHeight <= tx.clientHeight) lo = mid; else hi = mid - 1;
+      }
+      tx.textContent = chars.slice(0, lo).join('') + '…';
+    }
+  }
+  function positionCard(card, p) {
+    card.style.left = p.x + 'px'; card.style.top = p.y + 'px';
+  }
+  function cardFor(it) {
+    const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
+    c.setAttribute('role', 'button'); c.tabIndex = 0;
+    c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = encodeURIComponent(it.id); } });
+    const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
+    if (s !== 'none') {
+      const label = {later:'LATER', now:'NOW', done:'完了', review:'再検討', cancel:'中止'}[s];
+      const m = document.createElement('span'); m.className = 'canvas-mark';
+      m.textContent = (s === 'done' ? '☑ ' : s === 'cancel' ? '× ' : '□ ') + label; meta.append(m);
+    }
+    if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
+    const count = visibleChildren(it.id).length;
+    if (count) { const k = document.createElement('span'); k.textContent = '子' + count; meta.append(k); }
+    const t = document.createElement('div'); t.className = 'canvas-title';
+    if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
+    c._text = titleText(it); c.setAttribute('aria-label', c._text);
+    const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
+    c.append(t, meta, h);
+    return c;
+  }
+  function draw(id) {
+    if (!viewport) {
+      viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
+    }
+    const entering = mapId !== id || viewport.hidden;
+    mapId = id; viewport.hidden = false; document.body.classList.add('canvas-mode');
+    if (entering) window.scrollTo(0, 0);
+    layoutViewport();
+    const saved = getViews()[id];
+    view = saved && Number.isFinite(saved.scale) && Number.isFinite(saved.x) && Number.isFinite(saved.y)
+      ? {x:saved.x, y:saved.y, scale:zoom(saved.scale)}
+      : {x:12, y:12, scale:zoom(Math.min(1, (viewport.clientWidth - 24) / (WIDTH * 2 + GAP)))};
+    apply(); remember();
+    world.replaceChildren();
+    const children = visibleChildren(id);
+    const empty = document.querySelector('#canvasEmpty');
+    empty.hidden = children.length !== 0;
+    const missing = [];
+    let bottom = -Infinity;
+    for (const it of children) {
+      const card = cardFor(it); world.append(card);
+      const p = getPlacement(id, it.id);
+      if (!p) { missing.push([it, card]); continue; }
+      positionCard(card,p); sizeCard(card,p);
+      bottom = Math.max(bottom, p.y + card.offsetHeight);
+    }
+    let y = Number.isFinite(bottom) ? bottom + GAP : 0, rowH = 0;
+    missing.forEach(([it, card], i) => {
+      const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
+      positionCard(card,p); sizeCard(card,p);
+      rowH = Math.max(rowH, card.offsetHeight);
+      putPlacement(p);
+      if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
+    });
+  }
+  function hide() {
+    if (viewport) { revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
+    document.body.classList.remove('canvas-mode');
+    mapId = ''; view = null;
+  }
+  function controls(id, show) {
+    const sw = document.querySelector('#viewSwitch'); sw.hidden = !id;
+    if (id) {
+      for (const b of sw.querySelectorAll('button')) {
+        b.setAttribute('aria-pressed', String(b.dataset.mode === (show ? 'canvas' : 'outline')));
+        b.onclick = () => {
+          if (b.dataset.mode === mode(id)) return;
+          if (b.dataset.mode === 'canvas') {
+            const a = document.activeElement;
+            if (focusId) flushText(focusId);
+            if (pickerOpen) closePicker(false);
+            if (cmd) closeCmd();
+            a?.blur(); focusId = null; showTb(false);
+          }
+          choose(id,b.dataset.mode); render();
+        };
+      }
+    }
+  }
+  function point(e) { const r = viewport.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
+  function midpoint() {
+    const [a,b] = [...pointers.values()];
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+  }
+  function changeScale(scale, from, to) {
+    const n = zoom(scale), ratio = n / view.scale;
+    view.x = to.x - (from.x - view.x) * ratio;
+    view.y = to.y - (from.y - view.y) * ratio;
+    view.scale = n; apply();
+  }
+  function revert() {
+    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); }
+    drag = null;
+  }
+  function down(e) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const p = point(e); pointers.set(e.pointerId, p);
+    try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+    if (pointers.size === 2) {
+      revert(); pinch = midpoint(); return;
+    }
+    if (pointers.size > 2 || pinch) return;
+    const card = e.target.closest('.canvas-card');
+    const base = card && getPlacement(mapId, card.dataset.id);
+    drag = {id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
+      resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,current:null};
+  }
+  function move(e) {
+    if (!pointers.has(e.pointerId)) return;
+    e.preventDefault(); const p = point(e); pointers.set(e.pointerId,p);
+    if (pinch && pointers.size >= 2) {
+      const n = midpoint(); changeScale(view.scale * n.d / pinch.d, pinch,n); pinch = n; return;
+    }
+    if (!drag || drag.id !== e.pointerId || pinch) return;
+    const dx = p.x-drag.start.x, dy = p.y-drag.start.y;
+    if (!drag.moved && Math.hypot(dx,dy) < 8) return;
+    drag.moved = true;
+    if (!drag.card) { view.x = drag.x + dx; view.y = drag.y + dy; apply(); return; }
+    const cur = {...drag.base};
+    if (drag.resize) {
+      cur.w = Math.max(MIN_W, Math.round(drag.w + dx/view.scale));
+      cur.h = Math.max(MIN_H, Math.round(drag.h + dy/view.scale));
+      sizeCard(drag.card,cur);
+    } else {
+      cur.x = Math.round(drag.base.x + dx/view.scale); cur.y = Math.round(drag.base.y + dy/view.scale);
+      positionCard(drag.card,cur);
+    }
+    drag.current = cur;
+  }
+  function end(e, cancelled) {
+    if (!pointers.has(e.pointerId)) return;
+    if (!cancelled && drag?.id === e.pointerId) move(e);
+    pointers.delete(e.pointerId);
+    if (pinch) { if (pointers.size < 2) { if (!pointers.size) { pinch = null; remember(); releaseRender(); } } else pinch = midpoint(); return; }
+    if (drag?.id === e.pointerId) {
+      if (cancelled) { if (!drag.card) { view.x=drag.x; view.y=drag.y; apply(); } revert(); }
+      else {
+        const d = drag; drag = null;
+        if (d.card && d.moved && d.current) putPlacement({...d.current,updatedAt:nowIso()});
+        else if (d.card && !d.moved) { remember(); deferred = false; location.hash = encodeURIComponent(d.card.dataset.id); return; }
+      }
+    }
+    remember(); releaseRender();
+  }
+  function bind() {
+    viewport.addEventListener('pointerdown',down);
+    viewport.addEventListener('pointermove',move);
+    viewport.addEventListener('pointerup',e=>end(e,false));
+    viewport.addEventListener('pointercancel',e=>end(e,true));
+    viewport.addEventListener('lostpointercapture',e=>end(e,true));
+    viewport.addEventListener('wheel',e=>{
+      e.preventDefault(); if (busy()) return;
+      if (e.ctrlKey || e.metaKey) { const p=point(e); changeScale(view.scale*Math.exp(-e.deltaY*.002),p,p); }
+      else { const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1; view.x-=e.deltaX*unit; view.y-=e.deltaY*unit; apply(); }
+      remember();
+    },{passive:false});
+    viewport.addEventListener('gesturestart',e=>{ e.preventDefault(); if (pointers.size) return; safari={scale:view.scale,point:point(e)}; },{passive:false});
+    viewport.addEventListener('gesturechange',e=>{ e.preventDefault(); if (!safari) return; const p=point(e); changeScale(safari.scale*e.scale,safari.point,p); safari.point=p; remember(); },{passive:false});
+    viewport.addEventListener('gestureend',e=>{ e.preventDefault(); safari=null; remember(); releaseRender(); },{passive:false});
+    window.addEventListener('resize',layoutViewport); window.visualViewport?.addEventListener('resize',layoutViewport);
+  }
+  return {mode,controls,draw,hide,busy,requestRender};
+})();

@@ -110,10 +110,16 @@ let focusId = null, focusOff = 0;
 function render() {
   if (root && !alive(items.get(root))) root = '';
   const list = $('#list'); list.textContent = '';
-  const top = kids(root);
-  if (!top.length && (lsGet('in.pulled', false) || root)) { const it = blank(newId()); it.parent = root; it.order = '1'; act(() => { touch(it); save(it); }); top.push(it); }
-  for (const it of top) list.appendChild(node(it));
-  if (root) list.appendChild(backlinks(root));
+  const canvasMode = !!root && CanvasStage.mode(root) === 'canvas';
+  CanvasStage.controls(root, canvasMode);
+  list.style.display = canvasMode ? 'none' : '';
+  if (!canvasMode) {
+    CanvasStage.hide();
+    const top = kids(root);
+    if (!top.length && (lsGet('in.pulled', false) || root)) { const it = blank(newId()); it.parent = root; it.order = '1'; act(() => { touch(it); save(it); }); top.push(it); }
+    for (const it of top) list.appendChild(node(it));
+    if (root) list.appendChild(backlinks(root));
+  }
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
   if (root) {
@@ -122,7 +128,8 @@ function render() {
     for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
   }
   $('#title').textContent = root ? (items.get(root).title || '（無題）') : 'INDRANOTE';
-  if (focusId) focusItem(focusId, focusOff);
+  if (canvasMode) CanvasStage.draw(root);
+  else if (focusId) focusItem(focusId, focusOff);
 }
 // rows elsewhere that link to [[id]] or show ((id)) — like Logseq's "Linked References"
 function backlinks(id) {
@@ -427,7 +434,7 @@ function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = i
 window.addEventListener('hashchange', () => { root = decodeURIComponent(location.hash.slice(1)) || ''; focusId = null; render(); });
 
 // ---------- Store: Google Sheets (swap this section to change storage) ----------
-let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0;
+let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0, syncAgain = false;
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONF.sheetId;
 function setSync(s) { $('#sync').textContent = s; }
 async function api(path, opt) {
@@ -480,13 +487,66 @@ async function push() {
   for (const [id, at] of sent) if (items.get(id).updatedAt === at) dirty.delete(id);
   persist();
 }
-async function sync() {
-  if (syncing || !token) return; syncing = true; setSync('同期中…');
-  try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren()) render(); await push(); await pull(); setSync(dirty.size ? '未送信 ' + dirty.size : '保存済み'); if (!document.activeElement || !document.activeElement.classList.contains('t')) render(); }
-  catch (e) { setSync(e.message === 'auth' ? '未接続' : '送信待ち（' + dirty.size + '）'); if (e.message !== 'auth') console.warn(e); }
-  finally { syncing = false; }
+// Canvas placements are independent of Items: pair key, local cache, dirty set.
+const placementKey = (m,i) => JSON.stringify([m,i]);
+const placements = new Map(lsGet('in.placements', []).map(p => [placementKey(p.mapId,p.itemId),p]));
+const plDirty = new Set(lsGet('in.plDirty', []));
+function persistPlacements() { lsSet('in.placements',[...placements.values()]); lsSet('in.plDirty',[...plDirty]); }
+function getPlacement(m,i) { return placements.get(placementKey(m,i)); }
+function putPlacement(p) {
+  const key = placementKey(p.mapId,p.itemId); placements.set(key,p); plDirty.add(key);
+  persistPlacements(); scheduleSync();
 }
-function scheduleSync() { setSync(token ? '未送信 ' + dirty.size : (dirty.size ? '端末内に保存（' + dirty.size + '）' : '')); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
+const plNumber = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+function placementFromRow(r) {
+  const x=plNumber(r[2]), y=plNumber(r[3]), w=plNumber(r[4]), h=plNumber(r[5]);
+  return {mapId:String(r[0]||''),itemId:String(r[1]||''),x,y,w:w==null?null:Math.max(120,w),h:h==null?null:Math.max(48,h),updatedAt:String(r[6]||'')};
+}
+function placementRow(p) { return [p.mapId,p.itemId,p.x,p.y,p.w,p.h,p.updatedAt].map(v=>v==null?'':String(v)); }
+function validPlacement(p) { return p && p.x != null && p.y != null; }
+async function syncPlacements() {
+  const j = await api('/values/'+encodeURIComponent('Placements!A2:G'),{method:'GET'});
+  const remote = new Map();
+  (j.values||[]).forEach((r,i)=>{
+    const p = placementFromRow(r); if (!p.mapId || !p.itemId) return;
+    const key = placementKey(p.mapId,p.itemId), prior=remote.get(key);
+    if (!prior || p.updatedAt > prior.p.updatedAt) remote.set(key,{p,row:i+2});
+  });
+  const updates=[], adds=[], sent=new Map();
+  for (const [key,r] of remote) {
+    const local=placements.get(key);
+    if (plDirty.has(key) && local && (!validPlacement(r.p) || local.updatedAt > r.p.updatedAt)) continue;
+    if (validPlacement(r.p)) placements.set(key,r.p); else placements.delete(key);
+    plDirty.delete(key);
+  }
+  for (const key of plDirty) {
+    const p=placements.get(key); if (!p) continue;
+    const r=remote.get(key); sent.set(key,p);
+    if (r) updates.push({range:'Placements!A'+r.row+':G'+r.row,values:[placementRow(p)]});
+    else adds.push(placementRow(p));
+  }
+  persistPlacements();
+  if (updates.length) await api('/values:batchUpdate',{method:'POST',body:JSON.stringify({valueInputOption:'RAW',data:updates})});
+  if (adds.length) await api('/values/'+encodeURIComponent('Placements!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:adds})});
+  for (const [key,p] of sent) if (placements.get(key)===p) plDirty.delete(key);
+  persistPlacements();
+}
+const unsent = () => dirty.size + plDirty.size;
+async function sync() {
+  if (!token) return;
+  if (syncing) { syncAgain=true; return; }
+  syncing = true; setSync('同期中…');
+  let failed = null;
+  try {
+    try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren()) CanvasStage.requestRender(); await push(); await pull(); }
+    catch (e) { failed=e; if (e.message !== 'auth') console.warn(e); }
+    try { if (!CanvasStage.busy()) await syncPlacements(); }
+    catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
+    setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');
+    if (!document.activeElement || !document.activeElement.classList.contains('t')) CanvasStage.requestRender();
+  } finally { syncing = false; if (syncAgain) { syncAgain=false; clearTimeout(syncTimer); syncTimer=setTimeout(sync,1500); } }
+}
+function scheduleSync() { setSync(token ? '未送信 ' + unsent() : (unsent() ? '端末内に保存（' + unsent() + '）' : '')); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
 function login(prompt) {
   if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {

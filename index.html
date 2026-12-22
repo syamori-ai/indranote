@@ -73,12 +73,35 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px);background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
 #login{padding:40px 20px;text-align:center}
 #login button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff}
+
+/* Canvas stage 1 (outline styles above stay untouched). */
+#viewSwitch{padding:6px 14px;display:flex;gap:4px;background:var(--bg)}
+#viewSwitch[hidden],#canvas[hidden],#canvasEmpty[hidden]{display:none}
+#viewSwitch button{font:inherit;font-size:14px;padding:3px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--sub)}
+#viewSwitch button[aria-pressed="true"]{color:var(--acc);border-color:var(--acc);background:#eef2f7}
+body.canvas-mode{overflow:hidden}
+#canvas{position:fixed;bottom:0;left:0;right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:#f5f5f5;user-select:none;-webkit-user-select:none;--handle:44px;--grip:12px}
+#canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
+#canvasEmpty{position:absolute;inset:32px 20px auto;color:var(--sub);text-align:center;font-size:14px;pointer-events:none}
+.canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:#fff;border:1px solid #ddd;border-radius:9px;box-shadow:0 1px 4px #0000000b;cursor:grab;overflow:hidden}
+.canvas-title{line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.canvas-meta{display:flex;flex-wrap:wrap;gap:3px 7px;color:var(--sub);font-size:11px;line-height:1.2;padding-right:8px;flex:none}
+.canvas-meta:empty{display:none}
+.canvas-mark{color:var(--acc);font-weight:700}.canvas-due{color:#b05a2f}
+.canvas-strike{text-decoration:line-through;color:#999}
+.canvas-sized{gap:2px;padding:4px 8px}
+.canvas-sized .canvas-title{min-height:0;flex:1;overflow:hidden}
+.canvas-sized .canvas-meta{max-height:14px;overflow:hidden;flex-wrap:nowrap;white-space:nowrap}
+.canvas-handle{position:absolute;right:0;bottom:0;width:min(var(--handle),50%);height:min(var(--handle),50%);cursor:nwse-resize}
+.canvas-handle::after{content:"";position:absolute;right:3px;bottom:3px;width:min(var(--grip),70%);height:min(var(--grip),70%);border-right:2px solid #a9bdd8;border-bottom:2px solid #a9bdd8;border-radius:1px}
 </style>
 </head>
 <body>
 <header><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button></header>
 <div id="crumbs"></div>
+<div id="viewSwitch" hidden aria-label="表示切り替え"><button data-mode="outline">アウトライン</button><button data-mode="canvas">キャンバス</button></div>
 <main id="list"></main>
+<div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。アウトラインで行を書くと、ここに出ます</div></div>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 <div id="tb"><div id="cmd"></div><div id="tbs">
 <button data-a="out" title="字上げ">⇤<small>字上げ</small></button>
@@ -98,6 +121,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=11"></script>
+<script src="canvas.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
