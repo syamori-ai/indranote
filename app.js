@@ -63,6 +63,11 @@ function findDay(day) {
   }
   return first;
 }
+// A deleted date row whose notes are still alive would hide them (e.g. this device undid its own first note
+// while another device had written on the same day). Such a date row is brought back.
+function reviveDays() {
+  for (const it of [...items.values()]) if (it.deletedAt && dateFromId(it.id) && hasKids(it.id)) { it.deletedAt = ''; save(it); }
+}
 function isCollapsed(it) { return dateOf(it) ? !openDays.has(it.id) : collapsed.has(it.id); }
 function setCollapsed(it, close) {
   if (dateOf(it)) {
@@ -109,7 +114,7 @@ function save(it) {
   if (draft === it) {
     touch(it);
     const parent = it.parent;
-    const day = dateFromId(parent) || dateOf(items.get(parent));
+    const day = !alive(items.get(parent)) && (dateFromId(parent) || dateOf(items.get(parent)));
     if (day) {
       let dateRow = findDay(day);
       const created = !dateRow;
@@ -146,8 +151,8 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
   }
   return back;
 }
-function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); render(); }
-function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); render(); }
+function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); render(); }
+function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); render(); }
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
@@ -203,7 +208,8 @@ function replaceRoot(id) {
 function openDay(day) {
   location.hash = encodeURIComponent(findDay(day)?.id || dayId(day));
 }
-function alignDayRoot() {
+function alignDayRoot() { // only when the row itself is missing: a second row of the same day must stay reachable
+  if (alive(items.get(root))) return;
   const day = dateFromId(root) || dateOf(items.get(root));
   const match = day && findDay(day);
   if (match && match.id !== root) {
@@ -778,6 +784,7 @@ async function pull() {
     if (dirty.has(it.id)) return;                      // local change not sent yet wins
     if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
   });
+  reviveDays();
   persist();
 }
 
@@ -908,7 +915,7 @@ const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'n
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!root || (standalone && navigationType !== 'reload') ||
     (navigationType !== 'navigate' && lsGet('in.leftDay', today()) !== today())) {
-  replaceRoot(dayId(today()));
+  replaceRoot(findDay(today())?.id || dayId(today()));
 }
 if (!lsGet('in.signedIn', false) && !items.size) { $('#login').hidden = false; $('#list').hidden = true; $('#btnLogin').addEventListener('click', () => { $('#list').hidden = false; }); }
 else { $('#btnConn').hidden = false; }
