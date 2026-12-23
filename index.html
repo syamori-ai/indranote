@@ -40,6 +40,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #tb{position:fixed;left:0;right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
 #tb.on{display:flex}
 #tb::after{content:"";position:absolute;top:100%;left:0;right:0;height:320px;background:#f3f3f3;pointer-events:none}
+#tbCover{position:absolute;left:0;right:0;background:#f3f3f3;pointer-events:none;z-index:19}
 #tbs{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #tbs::-webkit-scrollbar{display:none}
 #tb button{flex:none;width:52px;height:var(--tb);border:0;background:none;font-size:20px;color:#333;padding:0}
@@ -72,7 +73,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .backs .bi{padding:8px 10px;margin:6px 0;background:#fff;border:1px solid var(--line);border-radius:10px;white-space:pre-wrap;cursor:pointer}
 .backs .bi small{display:block;color:var(--sub);font-size:12px}
 #kb{border-left:1px solid #ddd!important}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px);background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px + var(--toast-inset, 0px));background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
 #login{padding:40px 20px;text-align:center}
 #login button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff}
 
@@ -121,9 +122,10 @@ body.canvas-mode{overflow:hidden}
 <button data-a="del" title="削除">🗑<small>削除</small></button>
 </div><button id="kb" data-a="kb" title="キーボードを閉じる">⌨<small>閉じる</small></button></div>
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
+<div id="tbCover" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="canvas.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
