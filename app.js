@@ -560,7 +560,7 @@ function runCmd(c) {
   try { touch(it); c.run(it); save(it); } finally { undoStack.push(pending); redoStack.length = 0; pending = null; }
   focusId = id; focusOff = at; render();
 }
-function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); }
+function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); placeTbCover(); }
 function placeTb() {
   // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
   // when a lower row gets focus. So the bar is put at the bottom of the *visible* area, measured from its top.
@@ -572,7 +572,40 @@ function placeTb() {
 }
 let placeRaf = 0;
 function placeTbSoon() { cancelAnimationFrame(placeRaf); placeRaf = requestAnimationFrame(placeTb); }
-if (window.visualViewport) { visualViewport.addEventListener('resize', placeTbSoon); visualViewport.addEventListener('scroll', placeTbSoon); window.addEventListener('scroll', placeTbSoon); }
+const tbCover = $('#tbCover');
+let tbCoverTimer = 0;
+function placeToast() {
+  const vv = window.visualViewport;
+  const bottom = Math.round(vv.offsetTop + vv.height);
+  const inset = document.documentElement.clientHeight - bottom;
+  $('#toast').style.setProperty('--toast-inset', inset + 'px');
+}
+function placeTbCover() {
+  tbCover.hidden = true;
+  const vv = window.visualViewport;
+  if (!vv || tbCoverTimer || !$('#tb').classList.contains('on')) return;
+  // Measure the existing page without the cover contributing to its scrollable area.
+  const top = vv.pageTop + vv.height;
+  const height = Math.min(320, Math.floor(document.scrollingElement.scrollHeight - top));
+  if (height <= 0) return;
+  tbCover.style.top = top + 'px';
+  tbCover.style.height = height + 'px';
+  tbCover.hidden = false;
+}
+function onViewportScroll() {
+  placeTbSoon();
+  placeToast();
+  tbCover.hidden = true;
+  clearTimeout(tbCoverTimer);
+  tbCoverTimer = setTimeout(() => { tbCoverTimer = 0; placeTbCover(); }, 150);
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => { placeTbSoon(); placeToast(); placeTbCover(); });
+  visualViewport.addEventListener('scroll', onViewportScroll);
+  window.addEventListener('scroll', onViewportScroll);
+  if (window.ResizeObserver) new ResizeObserver(placeTbCover).observe(document.body);
+  placeToast();
+}
 for (const b of document.querySelectorAll('#tb button')) {
   b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard open
   b.addEventListener('mousedown', e => e.preventDefault());
