@@ -31,6 +31,7 @@ function toast(msg, actLabel, act) {
 const items = new Map();            // id -> item
 let dirty = new Set(lsGet('in.dirty', []));
 const collapsed = new Set(lsGet('in.collapsed', []));
+const openDays = new Set(lsGet('in.openDays', []));
 for (const it of lsGet('in.items', [])) items.set(it.id, it);
 function persist() { lsSet('in.items', [...items.values()]); lsSet('in.dirty', [...dirty]); }
 function blank(id) { const o = {}; COLS.forEach(c => o[c] = ''); o.id = id; return o; }
@@ -38,6 +39,65 @@ const alive = it => it && !it.deletedAt;
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 function kids(pid) { return [...items.values()].filter(it => alive(it) && (it.parent || '') === (pid || '')).sort((a,b) => num(a.order) - num(b.order) || a.createdAt.localeCompare(b.createdAt)); }
 function hasKids(id) { for (const it of items.values()) if (alive(it) && it.parent === id) return true; return false; }
+
+// ---------- date rows ----------
+function validDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+const dayId = day => 'I-DAY-' + day;
+function dateFromId(id) {
+  if (!id.startsWith('I-DAY-')) return '';
+  const day = id.slice(6);
+  return validDay(day) ? day : '';
+}
+function dateOf(it) {
+  return it && (dateFromId(it.id) || (!it.parent && validDay(it.title) ? it.title : '')) || '';
+}
+function findDay(day) {
+  let first = null;
+  for (const it of items.values()) {
+    if (!alive(it) || dateOf(it) !== day) continue;
+    if (!first || it.createdAt < first.createdAt || (it.createdAt === first.createdAt && it.id < first.id)) first = it;
+  }
+  return first;
+}
+// A deleted date row whose notes are still alive would hide them (e.g. this device undid its own first note
+// while another device had written on the same day). Such a date row is brought back.
+function reviveDays() {
+  for (const it of [...items.values()]) if (it.deletedAt && dateFromId(it.id) && hasKids(it.id)) { it.deletedAt = ''; save(it); }
+}
+function isCollapsed(it) { return dateOf(it) ? !openDays.has(it.id) : collapsed.has(it.id); }
+function setCollapsed(it, close) {
+  if (dateOf(it)) {
+    if (close) openDays.delete(it.id); else openDays.add(it.id);
+    lsSet('in.openDays', [...openDays]);
+  } else {
+    if (close) collapsed.add(it.id); else collapsed.delete(it.id);
+    lsSet('in.collapsed', [...collapsed]);
+  }
+}
+function newDayOrder(day) {
+  const top = kids('');
+  let index = 0;
+  for (const [i, it] of top.entries()) {
+    const date = dateOf(it);
+    if (!date) continue;
+    if (date < day) { index = i; break; }
+    index = i + 1;
+  }
+  const before = top[index - 1], after = top[index];
+  const low = before ? num(before.order) : -Infinity;
+  const high = after ? num(after.order) : Infinity;
+  if (!before && !after) return '1';
+  if (!after && Number.isFinite(low + 1) && low + 1 > low) return String(low + 1);
+  if (after && high - 1 < high && high - 1 > low) return String(high - 1);
+  const middle = low / 2 + high / 2;
+  if (Number.isFinite(middle) && middle > low && middle < high) return String(middle);
+  renumber(top);
+  return String(before && after ? index + 0.5 : before ? index + 1 : 0);
+}
 
 // ---------- undo ----------
 const undoStack = [], redoStack = [];
@@ -50,14 +110,37 @@ function act(fn) { // one user action = one undo step
   try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; } pending = null; }
 }
 function save(it) {
+  let refreshDayControls = false;
   if (draft === it) {
     touch(it);
+    const parent = it.parent;
+    const day = !alive(items.get(parent)) && (dateFromId(parent) || dateOf(items.get(parent)));
+    if (day) {
+      let dateRow = findDay(day);
+      const created = !dateRow;
+      if (created) {
+        dateRow = items.get(dayId(day)) || blank(dayId(day));
+        touch(dateRow);
+        if (!items.has(dateRow.id)) {
+          dateRow.title = day;
+          dateRow.order = newDayOrder(day);
+        }
+        dateRow.deletedAt = '';
+        save(dateRow);
+      }
+      it.parent = dateRow.id;
+      if (root === parent) {
+        if (root !== dateRow.id) replaceRoot(dateRow.id);
+        refreshDayControls = created || root !== parent;
+      }
+    }
     const last = kids(it.parent).at(-1);
     if (last) it.order = String(num(last.order) + 1);
     elOf(it.id)?.removeAttribute('data-draft');
     draft = null;
   }
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
+  if (refreshDayControls) updateViewBar(false, false);
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
@@ -68,8 +151,8 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
   }
   return back;
 }
-function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); render(); }
-function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); render(); }
+function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); render(); }
+function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); render(); }
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
@@ -114,28 +197,82 @@ function applyRules(it) {
 }
 
 // ---------- view ----------
-let root = decodeURIComponent(location.hash.slice(1)) || '';
+function hashRoot() {
+  try { return decodeURIComponent(location.hash.slice(1)); } catch (_) { return ''; }
+}
+let root = hashRoot();
+function replaceRoot(id) {
+  root = id;
+  history.replaceState(history.state, '', '#' + encodeURIComponent(id));
+}
+function openDay(day) {
+  location.hash = encodeURIComponent(findDay(day)?.id || dayId(day));
+}
+function alignDayRoot() { // only when the row itself is missing: a second row of the same day must stay reachable
+  if (alive(items.get(root))) return;
+  const day = dateFromId(root) || dateOf(items.get(root));
+  const match = day && findDay(day);
+  if (match && match.id !== root) {
+    if (draft?.parent === root) draft.parent = match.id;
+    replaceRoot(match.id);
+  }
+}
+const dayInput = $('#dayInput');
+const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
+function updateViewBar(virtual, canvasMode) {
+  CanvasStage.controls(root, canvasMode, virtual);
+  $('#viewBar').hidden = !$('#login').hidden;
+  const day = dateFromId(root) || dateOf(items.get(root));
+  const current = today();
+  dayToday.setAttribute('aria-pressed', String(day === current));
+  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day;
+  if (!day) return;
+  const dates = new Set([current]);
+  for (const it of items.values()) {
+    const date = alive(it) && dateOf(it);
+    if (date) dates.add(date);
+  }
+  const ordered = [...dates].sort();
+  const nextIndex = ordered.findIndex(date => date >= day);
+  const previous = nextIndex < 0 ? ordered.at(-1) : ordered[nextIndex - 1];
+  const next = nextIndex < 0 ? undefined : ordered[nextIndex + (ordered[nextIndex] === day ? 1 : 0)];
+  dayBack.disabled = !previous; dayBack.onclick = () => openDay(previous);
+  dayNext.disabled = !next; dayNext.onclick = () => openDay(next);
+}
+dayToday.onclick = () => openDay(today());
+dayInput.addEventListener('focus', () => { dayInput.value = dateFromId(root) || dateOf(items.get(root)); });
+dayInput.addEventListener('click', () => {
+  try { dayInput.showPicker?.(); } catch (_) { /* The native input remains clickable. */ }
+});
+dayInput.addEventListener('change', () => {
+  const day = dayInput.value;
+  if (!/^(19|20|21)/.test(day) || !validDay(day)) return;
+  dayInput.blur();
+  openDay(day);
+});
 let focusId = null, focusOff = 0;
 let draft = null, clearingList = false;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 function render() {
+  alignDayRoot();
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
-  if (root && !alive(items.get(root))) root = '';
+  const virtualDay = !alive(items.get(root)) && dateFromId(root);
+  if (root && !virtualDay && !alive(items.get(root))) root = '';
   const list = $('#list');
   // Removing a focused editor can fire blur before the old DOM is detached.
   clearingList = true;
   list.textContent = '';
   clearingList = false;
-  const canvasMode = !!root && CanvasStage.mode(root) === 'canvas';
-  CanvasStage.controls(root, canvasMode);
+  const canvasMode = !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
+  updateViewBar(!!virtualDay, canvasMode);
   list.style.display = canvasMode ? 'none' : '';
   if (canvasMode || draft?.parent !== root) draft = null;
   if (!canvasMode) {
     CanvasStage.hide();
-    const top = kids(root);
-    if (!top.length && (lsGet('in.pulled', false) || root)) {
+    const top = virtualDay ? [] : kids(root);
+    if (!top.length && (lsGet('in.pulled', false) || (root && !virtualDay))) {
       if (!draft) { draft = blank(newId()); draft.parent = root; draft.order = '1'; }
       top.push(draft);
     } else if (pickerOpen && isDraft(pickFor)) {
@@ -144,18 +281,18 @@ function render() {
       draft = null;
     }
     for (const it of top) list.appendChild(node(it));
-    if (root) list.appendChild(backlinks(root));
+    if (root && !virtualDay) list.appendChild(backlinks(root));
   }
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
   if (root) {
-    const path = []; let p = items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
+    const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
     const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
     for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
   }
-  $('#title').textContent = root ? (items.get(root).title || '（無題）') : 'INDRANOTE';
+  $('#title').textContent = virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
-  else if (focusId && !pickerOpen) focusItem(focusId, focusOff);
+  else if (focusId && !pickerOpen && document.activeElement !== dayInput) focusItem(focusId, focusOff);
 }
 // rows elsewhere that link to [[id]] or show ((id)) — like Logseq's "Linked References"
 function backlinks(id) {
@@ -176,9 +313,9 @@ function backlinks(id) {
 function node(it) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
-  const k = hasKids(it.id), col = collapsed.has(it.id);
+  const k = hasKids(it.id), col = isCollapsed(it);
   const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
-  tog.onclick = () => { if (!k) return; col ? collapsed.delete(it.id) : collapsed.add(it.id); lsSet('in.collapsed', [...collapsed]); render(); };
+  tog.onclick = () => { if (!k) return; setCollapsed(it, !col); render(); };
   const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
   dot.onclick = () => { if (!isDraft(it.id)) location.hash = encodeURIComponent(it.id); };
   const box = document.createElement('span'); box.className = 'box';
@@ -361,7 +498,7 @@ function onKey(e, id, t) {
     act(() => {
       flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
       nw.title = text.slice(off); touch(it); it.title = text.slice(0, off); save(it);
-      if (off === text.length && hasKids(id) && !collapsed.has(id)) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
+      if (off === text.length && hasKids(id) && !isCollapsed(it)) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
       else insertAfter(it, nw);
       save(nw); focusId = nw.id; focusOff = 0;
     });
@@ -443,7 +580,7 @@ function doAction(a) {
     if (a === 'in') {
       if (i <= 0) return; const prev = sib[i - 1]; const ks = kids(prev.id);
       touch(it); it.parent = prev.id; it.order = String(ks.length ? num(ks[ks.length - 1].order) + 1 : 1); save(it);
-      if (collapsed.has(prev.id)) { collapsed.delete(prev.id); lsSet('in.collapsed', [...collapsed]); }
+      if (isCollapsed(prev)) setCollapsed(prev, false);
     } else if (a === 'out') {
       if (!it.parent || it.parent === root) return; const par = items.get(it.parent);
       const psib = siblingsOf(par); const pi = psib.findIndex(x => x.id === par.id);
@@ -615,7 +752,7 @@ for (const b of document.querySelectorAll('#tb button')) {
 // ---------- trash ----------
 function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
-window.addEventListener('hashchange', () => { root = decodeURIComponent(location.hash.slice(1)) || ''; focusId = null; render(); });
+window.addEventListener('hashchange', () => { root = hashRoot(); focusId = null; render(); });
 
 // ---------- Store: Google Sheets (swap this section to change storage) ----------
 let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0, syncAgain = false;
@@ -634,12 +771,20 @@ async function pull() {
   const j = await api('/values/' + encodeURIComponent(CONF.sheet + '!A2:' + LASTCOL), { method: 'GET' });
   const rows = j.values || []; rowOf = {};
   lsSet('in.pulled', true);
+  const dayVersions = new Map();
   rows.forEach((r, i) => {
-    const it = fromRow(r); if (!it.id) return; rowOf[it.id] = i + 2;
+    const it = fromRow(r); if (!it.id) return;
+    if (dateFromId(it.id)) {
+      const previous = dayVersions.get(it.id);
+      if (previous && previous > it.updatedAt) return;
+      dayVersions.set(it.id, it.updatedAt);
+    }
+    rowOf[it.id] = i + 2;
     const loc = items.get(it.id);
     if (dirty.has(it.id)) return;                      // local change not sent yet wins
     if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
   });
+  reviveDays();
   persist();
 }
 
@@ -658,6 +803,7 @@ function moveBodiesToChildren() {
   return true;
 }
 async function push() {
+  if ([...dirty].some(id => dateFromId(id) && !rowOf[id])) await pull();
   const ids = [...dirty]; if (!ids.length) return;
   const upd = [], add = [];
   for (const id of ids) { const it = items.get(id); if (!it) continue; (rowOf[id] ? upd : add).push(it); }
@@ -735,7 +881,7 @@ function login(prompt) {
   if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {
     if (r.error) { toast('サインインできませんでした：' + r.error); return; }
-    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; sync();
+    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; $('#viewBar').hidden = false; sync();
     setTimeout(() => { token = null; $('#btnConn').hidden = false; setSync('再接続が必要'); }, (r.expires_in - 60) * 1000);
   } });
   tokenClient.requestAccessToken({ prompt: prompt || '' });
@@ -743,11 +889,34 @@ function login(prompt) {
 $('#btnLogin').onclick = () => login('select_account');
 $('#btnConn').onclick = () => login('');
 window.addEventListener('online', sync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+function rememberLeftDay() { lsSet('in.leftDay', today()); }
+window.addEventListener('pagehide', rememberLeftDay);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { rememberLeftDay(); return; }
+  const left = lsGet('in.leftDay', '');
+  const day = today();
+  if (left && left !== day) {
+    for (const id of Object.keys(textTimers)) act(() => flushText(id));
+    if (focusId) flushText(focusId);
+    if (cmd) closeCmd();
+    if (pickerOpen) closePicker(false);
+    document.activeElement?.blur(); focusId = null; showTb(false);
+    replaceRoot(findDay(day)?.id || dayId(day));
+    rememberLeftDay();
+    render();
+  }
+  sync();
+});
 setInterval(() => { if (!dirty.size) sync(); }, 60000);
 setInterval(() => { for (const r of document.querySelectorAll('.row')) { const it = items.get(r.dataset.id); if (it && state(it) === 'now') { const e = r.querySelector('.el'); if (e) e.textContent = elapsed(it); } } }, 15000);
 
 // ---------- start ----------
+const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+if (!root || (standalone && navigationType !== 'reload') ||
+    (navigationType !== 'navigate' && lsGet('in.leftDay', today()) !== today())) {
+  replaceRoot(findDay(today())?.id || dayId(today()));
+}
 if (!lsGet('in.signedIn', false) && !items.size) { $('#login').hidden = false; $('#list').hidden = true; $('#btnLogin').addEventListener('click', () => { $('#list').hidden = false; }); }
 else { $('#btnConn').hidden = false; }
 render();
