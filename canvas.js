@@ -29,7 +29,7 @@ const CanvasStage = (() => {
   }
   function layoutViewport() {
     if (!viewport || viewport.hidden) return;
-    viewport.style.top = document.querySelector('#viewSwitch').getBoundingClientRect().bottom + 'px';
+    viewport.style.top = document.querySelector('#viewBar').getBoundingClientRect().bottom + 'px';
   }
   function visibleChildren(id) {
     return kids(id).filter(it => it.title.trim() || hasKids(it.id));
@@ -128,10 +128,11 @@ const CanvasStage = (() => {
     document.body.classList.remove('canvas-mode');
     mapId = ''; view = null;
   }
-  function controls(id, show) {
+  function controls(id, show, virtual) {
     const sw = document.querySelector('#viewSwitch'); sw.hidden = !id;
     if (id) {
       for (const b of sw.querySelectorAll('button')) {
+        b.disabled = virtual && b.dataset.mode === 'canvas';
         b.setAttribute('aria-pressed', String(b.dataset.mode === (show ? 'canvas' : 'outline')));
         b.onclick = () => {
           if (b.dataset.mode === mode(id)) return;
