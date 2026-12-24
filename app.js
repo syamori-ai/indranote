@@ -260,11 +260,10 @@ dayInput.addEventListener('change', () => {
 });
 let focusId = null, focusOff = 0;
 let draft = null, clearingList = false;
-let homeEditId = null, composingHome = null, deferredHomeRender = false;
+let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 function render(keepHomeCaret = true) {
-  if (!root && composingHome) { deferredHomeRender = true; return; }
   const active = document.activeElement;
   if (keepHomeCaret && !root && focusId && active === elOf(focusId)) focusOff = caret(active);
   alignDayRoot();
@@ -332,7 +331,7 @@ function renderAfterHomeAction(ids, keepHomeCaret = false) {
   if (hiddenId) announceHiddenDay(hiddenId, date);
 }
 function finishHomeEdit(id) {
-  if (!id || homeEditId !== id || pickerOpen || composingHome || hashRoot() !== root) return;
+  if (!id || homeEditId !== id || pickerOpen || hashRoot() !== root) return;
   homeEditId = null;
   const date = !root && futureHomeDate(editableItem(id));
   const t = date && elOf(id);
@@ -407,15 +406,6 @@ function node(it) {
   };
   t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
-  t.addEventListener('compositionstart', () => { if (!root && !it.parent) composingHome = t; });
-  t.addEventListener('compositionend', () => {
-    if (composingHome !== t) return;
-    composingHome = null;
-    if (deferredHomeRender) {
-      deferredHomeRender = false;
-      setTimeout(() => render(), 0);
-    }
-  });
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
   t.addEventListener('blur', e => {
@@ -864,8 +854,7 @@ for (const b of document.querySelectorAll('#tb button')) {
 function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
 window.addEventListener('hashchange', () => {
-  homeEditId = composingHome = null;
-  deferredHomeRender = false;
+  homeEditId = null;
   root = hashRoot(); focusId = null; render();
 });
 
