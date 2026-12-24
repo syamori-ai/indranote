@@ -1,11 +1,13 @@
 // Pinned rows and the left sidebar. A pin is only a shortcut: the row itself is never changed.
 // Pins live in their own sheet ("Pins"), so reordering them never rewrites a row of Items.
+// That sheet is only ever added to: each change is a new line, and the newest line of an item counts.
+// So a change that arrives late can never overwrite a newer one from another device.
 'use strict';
 const Pins = (() => {
   const $ = s => document.querySelector(s); // this file is read before app.js
   const HOLD_MS = 400, SLOP = 8, EDGE = 44;
   const pins = new Map();             // itemId -> { itemId, order, updatedAt, deletedAt }
-  let dirty = new Set(), editing = false, overlayOpen = false, press = null, drag = null, redraw = false, raf = 0, skipClick = false;
+  let dirty = new Set(), editing = false, overlayOpen = false, press = null, drag = null, redraw = false, raf = 0, skipClick = false, dragDone = [];
   const wide = matchMedia('(min-width:900px) and (pointer:fine)');
   const side = $('#side'), list = $('#sideList'), shade = $('#sideShade'), btn = $('#btnSide'), btnEdit = $('#sideEdit');
 
@@ -17,10 +19,14 @@ const Pins = (() => {
   const sorted = () => [...pins.values()].filter(active).sort((a, b) => num(a.order) - num(b.order) || (a.itemId < b.itemId ? -1 : 1));
   const shown = () => sorted().filter(p => alive(items.get(p.itemId))); // a trashed row keeps its place here
   function put(itemId, change) {
-    pins.set(itemId, { itemId, order: '1', deletedAt: '', ...pins.get(itemId), ...change, updatedAt: nowIso() });
+    const prior = pins.get(itemId), known = Date.parse(prior?.updatedAt) || 0;
+    const updatedAt = new Date(Math.max(Date.now(), known + 1)).toISOString(); // always newer than the version it replaces
+    pins.set(itemId, { itemId, order: '1', deletedAt: '', ...prior, ...change, updatedAt });
     dirty.add(itemId); persist(); scheduleSync();
   }
-  function add(id) { const last = sorted().at(-1); put(id, { order: String(last ? num(last.order) + 1 : 1), deletedAt: '' }); }
+  function add(id) { // the fraction keeps two devices that pin at the same time from using the same number
+    const last = sorted().at(-1); put(id, { order: String((last ? num(last.order) + 1 : 1) + Math.floor(Math.random() * 1000) / 2000), deletedAt: '' });
+  }
   function remove(id) {
     if (!has(id)) return;
     put(id, { deletedAt: nowIso() }); draw();
@@ -51,27 +57,23 @@ const Pins = (() => {
   // ---------- sheet ----------
   const fromRow = r => ({ itemId: String(r[0] || ''), order: String(r[1] || ''), updatedAt: String(r[2] || ''), deletedAt: String(r[3] || '') });
   const toRow = p => [p.itemId, p.order, p.updatedAt, p.deletedAt];
-  async function sync() { // the newer change wins, pin by pin
+  const key = p => p.updatedAt + ' ' + p.deletedAt + ' ' + p.order; // same time on two devices: every device picks the same one
+  async function sync() {
     const j = await api('/values/' + encodeURIComponent('Pins!A2:D'), { method: 'GET' });
     const remote = new Map();
-    (j.values || []).forEach((r, i) => {
+    for (const r of j.values || []) {
       const p = fromRow(r), prior = remote.get(p.itemId);
-      if (p.itemId && (!prior || p.updatedAt > prior.p.updatedAt)) remote.set(p.itemId, { p, row: i + 2 });
-    });
-    for (const [id, r] of remote) {
+      if (p.itemId && (!prior || key(p) > key(prior))) remote.set(p.itemId, p);
+    }
+    if (drag) await new Promise(done => dragDone.push(done)); // the order on the screen stays true until the item is put down
+    for (const [id, p] of remote) {
       const local = pins.get(id);
-      if (dirty.has(id) && local && local.updatedAt > r.p.updatedAt) continue;
-      pins.set(id, r.p); dirty.delete(id);
+      if (local && key(local) > key(p)) { dirty.add(id); continue; }
+      pins.set(id, p); dirty.delete(id);
     }
     persist();
-    const updates = [], adds = [], sent = new Map();
-    for (const id of dirty) {
-      const p = pins.get(id), r = remote.get(id); if (!p) continue;
-      sent.set(id, p);
-      if (r) updates.push({ range: 'Pins!A' + r.row + ':D' + r.row, values: [toRow(p)] }); else adds.push(toRow(p));
-    }
-    if (updates.length) await api('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: updates }) });
-    if (adds.length) await api('/values/' + encodeURIComponent('Pins!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: adds }) });
+    const sent = new Map([...dirty].filter(id => pins.has(id)).map(id => [id, pins.get(id)]));
+    if (sent.size) await api('/values/' + encodeURIComponent('Pins!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: [...sent.values()].map(toRow) }) });
     for (const [id, p] of sent) if (pins.get(id) === p) dirty.delete(id); // not changed again meanwhile
     persist();
   }
@@ -82,10 +84,13 @@ const Pins = (() => {
     if (wide.matches) lsSet('in.side', open);
     else {
       overlayOpen = open;
-      if (open) { if (pickerOpen) closePicker(false); if (cmd) closeCmd(); document.activeElement?.blur(); showTb(false); }
+      if (open) { if (pickerOpen) closePicker(false); if (cmd) closeCmd(); document.activeElement?.blur(); showTb(false); leaveRow(); }
     }
     if (!open) editing = false;
     draw();
+  }
+  function leaveRow() { // otherwise the next redraw would put the caret back into the row behind the sidebar
+    setTimeout(() => { if (!document.activeElement?.classList.contains('t')) focusId = null; }, 0);
   }
   const plain = text => (text || '').replace(REF, (m, a, b) => { const it = items.get(a || b); return alive(it) ? it.title || '（無題）' : '（削除済み）'; }).replace(/\s+/g, ' ').trim() || '（無題）';
   function where(it) {
@@ -164,7 +169,7 @@ const Pins = (() => {
       const ids = [...list.children].map(x => x.dataset.pin).filter(has), i = ids.indexOf(d.id);
       if (i >= 0 && ids.join() !== shown().map(p => p.itemId).join()) place(d.id, ids[i - 1], ids[i + 1]);
     }
-    draw();
+    draw(); dragDone.splice(0).forEach(done => done());
   }
   list.addEventListener('pointerdown', e => {
     skipClick = false;
@@ -191,6 +196,7 @@ const Pins = (() => {
   list.addEventListener('dragstart', e => e.preventDefault());
   list.addEventListener('click', e => { if (skipClick) { skipClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
+  side.addEventListener('pointerdown', leaveRow); side.addEventListener('focusin', leaveRow);
   btn.onclick = () => setOpen(!isOpen());
   shade.onclick = () => setOpen(false);
   btnEdit.onclick = () => { editing = !editing; draw(); };
