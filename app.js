@@ -66,7 +66,13 @@ function findDay(day) {
 // A deleted date row whose notes are still alive would hide them (e.g. this device undid its own first note
 // while another device had written on the same day). Such a date row is brought back.
 function reviveDays() {
-  for (const it of [...items.values()]) if (it.deletedAt && dateFromId(it.id) && hasKids(it.id)) { it.deletedAt = ''; save(it); }
+  for (const it of [...items.values()]) if (it.deletedAt && dateFromId(it.id) && hasKids(it.id)) { restoreDayRow(it, dateFromId(it.id)); save(it); }
+}
+function restoreDayRow(it, day) { // back from the trash: its title may have been emptied and its old place is out of date
+  if (!it.title.trim()) it.title = day;
+  if (!alive(items.get(it.parent))) it.parent = '';
+  if (!it.parent) it.order = newDayOrder(day);
+  it.deletedAt = '';
 }
 function isCollapsed(it) { return dateOf(it) ? !openDays.has(it.id) : collapsed.has(it.id); }
 function setCollapsed(it, close) {
@@ -80,13 +86,15 @@ function setCollapsed(it, close) {
 }
 function newDayOrder(day) {
   const top = kids('');
-  let index = 0;
+  // next to the nearest date, so that date rows typed by hand out of order do not mislead it
+  let older = -1, newer = -1;
   for (const [i, it] of top.entries()) {
     const date = dateOf(it);
     if (!date) continue;
-    if (date < day) { index = i; break; }
-    index = i + 1;
+    if (date < day) { if (older < 0 || date > dateOf(top[older])) older = i; }
+    else if (newer < 0 || date <= dateOf(top[newer])) newer = i;
   }
+  const index = older >= 0 ? older : newer + 1;
   const before = top[index - 1], after = top[index];
   const low = before ? num(before.order) : -Infinity;
   const high = after ? num(after.order) : Infinity;
@@ -121,11 +129,7 @@ function save(it) {
       if (created) {
         dateRow = items.get(dayId(day)) || blank(dayId(day));
         touch(dateRow);
-        if (!items.has(dateRow.id)) {
-          dateRow.title = day;
-          dateRow.order = newDayOrder(day);
-        }
-        dateRow.deletedAt = '';
+        restoreDayRow(dateRow, day);
         save(dateRow);
       }
       it.parent = dateRow.id;
