@@ -55,6 +55,10 @@ function dateFromId(id) {
 function dateOf(it) {
   return it && (dateFromId(it.id) || (!it.parent && validDay(it.title) ? it.title : '')) || '';
 }
+function futureHomeDate(it, day = today()) {
+  const date = alive(it) && !it.parent && dateOf(it);
+  return date > day ? date : '';
+}
 function findDay(day) {
   let first = null;
   for (const it of items.values()) {
@@ -155,8 +159,8 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
   }
   return back;
 }
-function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); render(); }
-function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); render(); }
+function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), true); }
+function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), true); }
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
@@ -256,9 +260,13 @@ dayInput.addEventListener('change', () => {
 });
 let focusId = null, focusOff = 0;
 let draft = null, clearingList = false;
+let homeEditId = null, composingHome = null, deferredHomeRender = false;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
-function render() {
+function render(keepHomeCaret = true) {
+  if (!root && composingHome) { deferredHomeRender = true; return; }
+  const active = document.activeElement;
+  if (keepHomeCaret && !root && focusId && active === elOf(focusId)) focusOff = caret(active);
   alignDayRoot();
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
@@ -275,8 +283,10 @@ function render() {
   if (canvasMode || draft?.parent !== root) draft = null;
   if (!canvasMode) {
     CanvasStage.hide();
-    const top = virtualDay ? [] : kids(root);
-    if (!top.length && (lsGet('in.pulled', false) || (root && !virtualDay))) {
+    const day = today();
+    const rows = virtualDay ? [] : kids(root);
+    const top = root ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
+    if (!top.length && (lsGet('in.pulled', false) || (root ? !virtualDay : rows.length))) {
       if (!draft) { draft = blank(newId()); draft.parent = root; draft.order = '1'; }
       top.push(draft);
     } else if (pickerOpen && isDraft(pickFor)) {
@@ -297,6 +307,43 @@ function render() {
   $('#title').textContent = virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   else if (focusId && !pickerOpen && document.activeElement !== dayInput) focusItem(focusId, focusOff);
+}
+
+function announceHiddenDay(id, date) {
+  toast(date + ' は、当日までホームに出ません', '開く', () => { location.hash = encodeURIComponent(id); });
+}
+function renderAfterHomeAction(ids, keepHomeCaret = false) {
+  let hiddenId, date;
+  if (!root) for (const id of ids) {
+    if (id === homeEditId || !elOf(id)) continue;
+    date = futureHomeDate(items.get(id));
+    if (date) { hiddenId = id; break; }
+  }
+  if (hiddenId && focusId === hiddenId) {
+    const wrap = elOf(hiddenId).closest('.row').parentElement;
+    const rows = [...$('#list').querySelectorAll('.row')];
+    const at = rows.findIndex(row => row.dataset.id === hiddenId);
+    const next = rows.slice(at + 1).find(row => !wrap.contains(row)) || rows[at - 1];
+    focusId = next?.dataset.id || null;
+    focusOff = null;
+    if (!focusId) showTb(false);
+  }
+  render(keepHomeCaret);
+  if (hiddenId) announceHiddenDay(hiddenId, date);
+}
+function finishHomeEdit(id) {
+  if (!id || homeEditId !== id || pickerOpen || composingHome || hashRoot() !== root) return;
+  homeEditId = null;
+  const date = !root && futureHomeDate(editableItem(id));
+  const t = date && elOf(id);
+  if (!t) return;
+  if (focusId === id) {
+    focusId = null;
+    showTb(false);
+  }
+  t.closest('.row').parentElement.remove();
+  if (!$('#list').firstElementChild) render();
+  announceHiddenDay(id, date);
 }
 // rows elsewhere that link to [[id]] or show ((id)) — like Logseq's "Linked References"
 function backlinks(id) {
@@ -360,9 +407,29 @@ function node(it) {
   };
   t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
+  t.addEventListener('compositionstart', () => { if (!root && !it.parent) composingHome = t; });
+  t.addEventListener('compositionend', () => {
+    if (composingHome !== t) return;
+    composingHome = null;
+    if (deferredHomeRender) {
+      deferredHomeRender = false;
+      setTimeout(() => render(), 0);
+    }
+  });
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
-  t.addEventListener('blur', () => { setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120); if (pickerOpen || clearingList) return; flushText(it.id); const cur = editableItem(it.id); if (cur) paint(t, cur.title); });
+  t.addEventListener('blur', e => {
+    setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120);
+    if (pickerOpen || clearingList) return;
+    if (homeEditId === it.id) {
+      flushText(it.id);
+      if (!homePress && !e.relatedTarget?.closest('#tb, #picker')) setTimeout(() => {
+        const active = document.activeElement;
+        if (active !== elOf(it.id) && !active?.closest('#tb, #picker')) finishHomeEdit(it.id);
+      }, 0);
+    } else flushText(it.id);
+    const cur = editableItem(it.id); if (cur) paint(t, cur.title);
+  });
   t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && (!a || !(a.classList.contains('t') || a.id === 'dueIn'))) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   t.addEventListener('drop', e => {
@@ -375,6 +442,21 @@ function node(it) {
   return wrap;
 }
 function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
+// Wait for the press to activate its target before removing a row above it.
+let homePress = false;
+document.addEventListener('pointerdown', () => { homePress = !!homeEditId; }, true);
+for (const event of ['pointerup', 'pointercancel']) document.addEventListener(event, () => { homePress = false; }, true);
+document.addEventListener('click', e => {
+  const id = homeEditId;
+  if (!id || e.target.closest('#tb, #picker') || elOf(id)?.contains(e.target)) return;
+  setTimeout(() => {
+    if (homeEditId !== id || hashRoot() !== root) return;
+    const t = elOf(id);
+    if (document.activeElement === t && futureHomeDate({ ...editableItem(id), title: editorTitle(t) })) t.blur();
+    if (document.activeElement === t) return;
+    finishHomeEdit(id);
+  }, 0);
+}, true);
 // [[ID]] = link to another row, ((ID)) = show another row's text here. Shown as raw text while editing (as in Logseq).
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
@@ -470,7 +552,11 @@ function moveBetweenRows(e, id, t) {
 
 // ---------- typing ----------
 const textTimers = {};
+const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
+  if (homeEditId !== id) finishHomeEdit(homeEditId);
+  const it = editableItem(id);
+  if (!root && it && futureHomeDate({ ...it, title: editorTitle(t) })) homeEditId = id;
   clearTimeout(textTimers[id]);
   textTimers[id] = setTimeout(() => { delete textTimers[id]; act(() => flushText(id, t)); }, 400);
 }
@@ -478,10 +564,10 @@ function flushText(id, t = elOf(id)) {
   const it = editableItem(id);
   if (!t || !it || t.dataset.painted) return;
   clearTimeout(textTimers[id]); delete textTimers[id];
-  const v = t.textContent.replace(/\u200b/g, '');
+  const v = editorTitle(t);
   if (v === it.title) return;
   const write = () => { touch(it); it.title = v; save(it); };
-  if (isDraft(id) && !pending) act(write); else write();
+  if ((isDraft(id) || homeEditId === id) && !pending) act(write); else write();
 }
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
@@ -502,11 +588,13 @@ function onKey(e, id, t) {
     act(() => {
       flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
       nw.title = text.slice(off); touch(it); it.title = text.slice(0, off); save(it);
-      if (off === text.length && hasKids(id) && !isCollapsed(it)) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
+      if (off === text.length && hasKids(id) && !isCollapsed(it) && (root || !futureHomeDate(it))) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
       else insertAfter(it, nw);
       save(nw); focusId = nw.id; focusOff = 0;
     });
-    render(); return;
+    if (homeEditId === id) homeEditId = null;
+    if (!root && futureHomeDate(items.get(focusId))) homeEditId = focusId;
+    renderAfterHomeAction([id]); return;
   }
   if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); insertBreak(); return; }
   if (e.key === 'Tab') { e.preventDefault(); doAction(e.shiftKey ? 'out' : 'in'); return; }
@@ -516,7 +604,8 @@ function onKey(e, id, t) {
     if (hasKids(id) || !prevId) return;
     e.preventDefault(); const prev = items.get(prevId);
     act(() => { flushText(id); const pl = prev.title.length; touch(prev); prev.title += it.title; save(prev); touch(it); it.deletedAt = nowIso(); save(it); focusId = prevId; focusOff = pl; });
-    render(); return;
+    if (homeEditId === id) homeEditId = null;
+    renderAfterHomeAction([prevId]); return;
   }
   if (e.key === 'ArrowUp' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('up'); return; }
   if (e.key === 'ArrowDown' && e.altKey && e.shiftKey) { e.preventDefault(); doAction('down'); return; }
@@ -560,12 +649,14 @@ function onPaste(e, id, t) {
     if (tail) { touch(ref); ref.title += tail; save(ref); }
     focusId = ref.id; focusOff = ref.title.length - tail.length;
   });
-  render();
+  if (homeEditId === id && focusId !== id) homeEditId = null;
+  if (!root && futureHomeDate(items.get(focusId))) homeEditId = focusId;
+  renderAfterHomeAction([id]);
 }
 
 // ---------- toolbar actions ----------
 function doAction(a) {
-  if (a === 'kb') { document.activeElement && document.activeElement.blur(); showTb(false); return; }
+  if (a === 'kb') { document.activeElement && document.activeElement.blur(); finishHomeEdit(homeEditId); showTb(false); return; }
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
   if (a === 'br') { insertBreak(); return; }
@@ -575,26 +666,33 @@ function doAction(a) {
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'del') { // the row and its children go to the trash; can be undone
     flushText(id); const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1] || vis[vis.indexOf(id) + 1] || null;
-    act(() => trashTree(id)); focusId = prevId; focusOff = null; render();
+    act(() => trashTree(id));
+    if (homeEditId === id) homeEditId = null;
+    focusId = prevId; focusOff = null; render();
     toast('ゴミ箱へ移しました', '元に戻す', undo); return;
   }
   act(() => {
     flushText(id);
     const sib = siblingsOf(it); const i = sib.findIndex(x => x.id === id);
+    const visible = !root && !it.parent ? new Set(visibleOrder()) : null;
+    const shown = visible ? sib.filter(x => visible.has(x.id)) : sib;
+    const at = shown.indexOf(it);
     if (a === 'in') {
-      if (i <= 0) return; const prev = sib[i - 1]; const ks = kids(prev.id);
+      if (at <= 0) return; const prev = shown[at - 1]; const ks = kids(prev.id);
       touch(it); it.parent = prev.id; it.order = String(ks.length ? num(ks[ks.length - 1].order) + 1 : 1); save(it);
       if (isCollapsed(prev)) setCollapsed(prev, false);
     } else if (a === 'out') {
       if (!it.parent || it.parent === root) return; const par = items.get(it.parent);
       const psib = siblingsOf(par); const pi = psib.findIndex(x => x.id === par.id);
       touch(it); it.parent = par.parent; psib.splice(pi + 1, 0, it); renumber(psib); save(it);
+      if (!it.parent && homeEditId === id) homeEditId = null;
     } else if (a === 'up' || a === 'down') {
-      const j = a === 'up' ? i - 1 : i + 1; if (j < 0 || j >= sib.length) return;
-      [sib[i], sib[j]] = [sib[j], sib[i]]; renumber(sib);
+      const target = shown[at + (a === 'up' ? -1 : 1)]; if (!target || at < 0) return;
+      const j = sib.indexOf(target);
+      sib.splice(i, 1); sib.splice(j, 0, it); renumber(sib);
     } else if (a === 'check') { touch(it); cycleCheck(it); save(it); }
   });
-  render();
+  renderAfterHomeAction([id]);
 }
 function insertBreak() { // a line break inside the same row (Logseq: soft line break)
   const t = focusId && elOf(focusId); if (!t) return;
@@ -699,7 +797,7 @@ function runCmd(c) {
   // merge with the undo step of stripping the slash, so one 取消 undoes both
   const snap = undoStack.pop(); pending = snap || new Map();
   try { touch(it); c.run(it); save(it); } finally { undoStack.push(pending); redoStack.length = 0; pending = null; }
-  focusId = id; focusOff = at; render();
+  focusId = id; focusOff = at; render(false);
 }
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); placeTbCover(); }
 function placeTb() {
@@ -741,7 +839,16 @@ function onViewportScroll() {
   tbCoverTimer = setTimeout(() => { tbCoverTimer = 0; placeTbCover(); }, 150);
 }
 if (window.visualViewport) {
-  visualViewport.addEventListener('resize', () => { placeTbSoon(); placeToast(); placeTbCover(); });
+  let keyboardOpen = false;
+  visualViewport.addEventListener('resize', () => {
+    placeTbSoon(); placeToast(); placeTbCover();
+    if (visualViewport.scale !== 1) return;
+    const open = document.documentElement.clientHeight - visualViewport.height > 120;
+    if (keyboardOpen && !open && homeEditId && document.activeElement === elOf(homeEditId)) {
+      document.activeElement.blur();
+    }
+    keyboardOpen = open;
+  });
   visualViewport.addEventListener('scroll', onViewportScroll);
   window.addEventListener('scroll', onViewportScroll);
   if (window.ResizeObserver) new ResizeObserver(placeTbCover).observe(document.body);
@@ -756,7 +863,11 @@ for (const b of document.querySelectorAll('#tb button')) {
 // ---------- trash ----------
 function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
-window.addEventListener('hashchange', () => { root = hashRoot(); focusId = null; render(); });
+window.addEventListener('hashchange', () => {
+  homeEditId = composingHome = null;
+  deferredHomeRender = false;
+  root = hashRoot(); focusId = null; render();
+});
 
 // ---------- Store: Google Sheets (swap this section to change storage) ----------
 let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0, syncAgain = false;
@@ -905,6 +1016,7 @@ document.addEventListener('visibilitychange', () => {
     if (cmd) closeCmd();
     if (pickerOpen) closePicker(false);
     document.activeElement?.blur(); focusId = null; showTb(false);
+    homeEditId = null;
     replaceRoot(findDay(day)?.id || dayId(day));
     rememberLeftDay();
     render();
