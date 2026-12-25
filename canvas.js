@@ -130,24 +130,24 @@ const CanvasStage = (() => {
     mapId = ''; view = null;
   }
   function controls(id, show, virtual) {
-    const sw = document.querySelector('#viewSwitch'); sw.hidden = !id;
-    if (id) {
-      for (const b of sw.querySelectorAll('button')) {
-        b.disabled = virtual && b.dataset.mode === 'canvas';
-        b.setAttribute('aria-pressed', String(b.dataset.mode === (show ? 'canvas' : 'outline')));
-        b.onclick = () => {
-          if (b.dataset.mode === mode(id)) return;
-          if (b.dataset.mode === 'canvas') {
-            const a = document.activeElement;
-            if (focusId) flushText(focusId);
-            if (pickerOpen) closePicker(false);
-            if (cmd) closeCmd();
-            a?.blur(); focusId = null; showTb(false);
-          }
-          choose(id,b.dataset.mode); render();
-        };
+    const sw = document.querySelector('#viewSwitch');
+    sw.hidden = !id || !document.querySelector('#login').hidden;
+    if (sw.hidden) return;
+    const next = show ? 'outline' : 'canvas';
+    sw.disabled = !!virtual;
+    sw.title = show ? 'アウトラインに切り替え' : 'キャンバスに切り替え';
+    sw.setAttribute('aria-label', sw.title);
+    for (const icon of sw.children) icon.toggleAttribute('hidden', icon.dataset.mode !== next);
+    sw.onclick = () => {
+      if (next === 'canvas') {
+        const a = document.activeElement;
+        if (focusId) flushText(focusId);
+        if (pickerOpen) closePicker(false);
+        if (cmd) closeCmd();
+        a?.blur(); focusId = null; showTb(false);
       }
-    }
+      choose(id, next); render();
+    };
   }
   function point(e) { const r = viewport.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
   function midpoint() {
