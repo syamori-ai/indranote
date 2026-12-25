@@ -115,6 +115,29 @@ body.canvas-mode{overflow:hidden}
 .canvas-sized .canvas-meta{max-height:14px;overflow:hidden;flex-wrap:nowrap;white-space:nowrap}
 .canvas-handle{position:absolute;right:0;bottom:0;width:min(var(--handle),50%);height:min(var(--handle),50%);cursor:nwse-resize}
 .canvas-handle::after{content:"";position:absolute;right:3px;bottom:3px;width:min(var(--grip),70%);height:min(var(--grip),70%);border-right:2px solid #a9bdd8;border-bottom:2px solid #a9bdd8;border-radius:1px}
+/* Card reader */
+.canvas-card.reading{outline:3px solid var(--acc);outline-offset:1px}
+#cardSheet{position:fixed;inset:50% 0 0;z-index:10;display:flex;flex-direction:column;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -3px 18px #0002;overflow:hidden}
+#cardSheet[hidden],#sheetClose{display:none}
+#sheetBand{position:relative;display:flex;align-items:center;padding:15px 6px 5px 16px;border-bottom:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#sheetBand::before{content:"";position:absolute;top:6px;left:calc(50% - 18px);width:36px;height:4px;border-radius:2px;background:#c3c7cc}
+#sheetTitle{flex:1;min-width:0;font-weight:600;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap}
+#sheetBand button{flex:none;width:44px;height:44px;padding:0;background:none;color:var(--acc);border:0;cursor:pointer}
+#sheetBand svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#sheetBody{flex:1;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:8px 8px calc(24px + env(safe-area-inset-bottom))}
+#sheetFull{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 8px 12px}
+.sheet-row{display:flex;align-items:flex-start;gap:2px}
+.sheet-row[data-color]{background:var(--c);border-radius:4px}
+.sheet-row button.tog{background:none;border:0;padding:0}
+#cardSheet :is(.dot,.box,.mk,.lnk,.emb){cursor:default}
+@media(min-width:900px) and (pointer:fine){
+  body.reading{--panel:clamp(360px,32vw,420px)}
+  body.reading #canvas{right:var(--panel)}
+  #cardSheet{left:auto;width:var(--panel);border-radius:0;border-left:1px solid var(--line);box-shadow:none;z-index:4}
+  #sheetBand{padding-top:5px;cursor:default}
+  #sheetBand::before{display:none}
+  #sheetClose{display:block;color:var(--sub)}
+}
 
 /* Sidebar with pinned rows: over the page on a phone, beside it on a computer. */
 body.side-dock{--side:248px;padding-left:var(--side)}
@@ -164,6 +187,14 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </div>
 <main id="list"></main>
 <div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。アウトラインで行を書くと、ここに出ます</div></div>
+<section id="cardSheet" hidden aria-labelledby="sheetTitle">
+  <div id="sheetBand">
+    <div id="sheetTitle"></div>
+    <button id="sheetEnter" aria-label="中に入る" title="中に入る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></button>
+    <button id="sheetClose" aria-label="閉じる" title="閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="sheetBody"><div id="sheetFull"></div><div id="sheetRows"></div></div>
+</section>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 <div id="tb"><div id="cmd"></div><div id="tbs">
 <button data-a="out" title="字上げ">⇤<small>字上げ</small></button>
@@ -190,8 +221,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </aside>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=20"></script>
-<script src="pins.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="canvas.js?v=21"></script>
+<script src="pins.js?v=21"></script>
+<script src="sheet.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

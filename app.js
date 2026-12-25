@@ -308,6 +308,7 @@ function render(keepHomeCaret = true) {
   if (canvasMode) CanvasStage.draw(root);
   else if (focusId && !pickerOpen && document.activeElement !== dayInput) focusItem(focusId, focusOff);
   Pins.draw();
+  CardSheet.afterRender(canvasMode ? root : null);
 }
 
 function announceHiddenDay(id, date) {
@@ -365,6 +366,19 @@ function backlinks(id) {
 const COLORS = ['yellow', 'red', 'green', 'blue', 'purple', 'gray'];
 function colorOf(it) { const c = String(it.color || '').trim().toLowerCase(); return COLORS.includes(c) ? c : ''; } // an unknown value is kept, but not shown
 function showColor(el, it) { const c = colorOf(it); if (c) el.dataset.color = c; else delete el.dataset.color; }
+function displayMarkers(current, row, box, mk, due, time) {
+  const s = state(current);
+  row.classList.toggle('has-mk', s !== 'none');
+  row.classList.toggle('done', s === 'done');
+  row.classList.toggle('cancel', s === 'cancel');
+  showColor(row, current);
+  box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
+  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
+  due.textContent = (current.due || '').slice(5).replace('-', '/');
+  due.hidden = !current.due || s === 'done';
+  time.textContent = elapsed(current);
+  time.hidden = !time.textContent;
+}
 function node(it) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
@@ -381,17 +395,7 @@ function node(it) {
   const time = document.createElement('span'); time.className = 'el';
   const updateMarkers = () => {
     const current = editableItem(it.id);
-    const s = state(current);
-    row.classList.toggle('has-mk', s !== 'none');
-    row.classList.toggle('done', s === 'done');
-    row.classList.toggle('cancel', s === 'cancel');
-    showColor(row, current);
-    box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
-    mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
-    due.textContent = (current.due || '').slice(5).replace('-', '/');
-    due.hidden = !current.due || s === 'done';
-    time.textContent = elapsed(current);
-    time.hidden = !time.textContent;
+    displayMarkers(current, row, box, mk, due, time);
   };
   const updateTask = toggle => {
     const current = editableItem(it.id);
@@ -477,14 +481,14 @@ function onOutlineClick(target, action) {
     if (!moved) action();
   };
 }
-function paint(t, text) {
+function paint(t, text, interactive = true) {
   if (!REF.test(text)) { t.textContent = text; delete t.dataset.painted; return; }
   REF.lastIndex = 0; t.textContent = ''; let last = 0, m;
   while ((m = REF.exec(text))) {
     if (m.index > last) t.append(text.slice(last, m.index));
     const id = m[1] || m[2], ref = items.get(id), sp = document.createElement('span');
     sp.className = m[1] ? 'lnk' : 'emb'; sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
-    onOutlineClick(sp, () => { if (alive(items.get(id))) location.hash = encodeURIComponent(id); });
+    if (interactive) onOutlineClick(sp, () => { if (alive(items.get(id))) location.hash = encodeURIComponent(id); });
     t.appendChild(sp); last = m.index + m[0].length;
   }
   if (last < text.length) t.append(text.slice(last));
