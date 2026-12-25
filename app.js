@@ -915,13 +915,13 @@ async function push() {
   const ids = [...dirty]; if (!ids.length) return;
   const upd = [], add = [];
   for (const id of ids) { const it = items.get(id); if (!it) continue; (rowOf[id] ? upd : add).push(it); }
+  const sent = new Map([...upd, ...add].map(it => [it.id, it.updatedAt])); // noted before sending: a row may be edited while it is on its way
   if (upd.length) await api('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: upd.map(it => ({ range: CONF.sheet + '!A' + rowOf[it.id] + ':' + LASTCOL + rowOf[it.id], values: [toRow(it)] })) }) });
   if (add.length) {
     const j = await api('/values/' + encodeURIComponent(CONF.sheet + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: add.map(toRow) }) });
     const m = /!A(\d+)/.exec(j.updates && j.updates.updatedRange || ''); if (m) add.forEach((it, k) => rowOf[it.id] = +m[1] + k);
   }
   // only clear what was sent and not changed again meanwhile
-  const sent = new Map([...upd, ...add].map(it => [it.id, it.updatedAt]));
   for (const [id, at] of sent) if (items.get(id).updatedAt === at) dirty.delete(id);
   persist();
 }
