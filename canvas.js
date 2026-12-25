@@ -119,11 +119,9 @@ const CanvasStage = (() => {
       const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
       positionCard(card,p); sizeCard(card,p);
       rowH = Math.max(rowH, card.offsetHeight);
-      // Opening a canvas only seeds the local layout. A manual drop still uses putPlacement.
-      placements.set(placementKey(id, it.id), p);
+      putPlacement(p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
-    if (missing.length) persistPlacements();
     stackCards();
   }
   function hide() {
