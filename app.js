@@ -216,7 +216,6 @@ const back = $('#btnBack');
 back.onclick = () => {
   homeEditId = focusId = null;
   replaceRoot(trail.length ? trail.at(-1) : items.get(root)?.parent || '', trail.slice(0, -1));
-  window.scrollTo(0, 0);
   render();
 };
 function replaceRoot(id, previous = trail) {
@@ -277,7 +276,10 @@ let draft = null, clearingList = false;
 let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
+const outlineFrame = $('#outlineFrame');
+let renderedRoot, restoringFocus = false;
 function render(keepHomeCaret = true) {
+  const previousTop = outlineFrame.scrollTop;
   const active = document.activeElement;
   if (keepHomeCaret && !root && focusId && active === elOf(focusId)) focusOff = caret(active);
   alignDayRoot();
@@ -319,7 +321,12 @@ function render(keepHomeCaret = true) {
   }
   $('#title').textContent = virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
-  else if (focusId && !pickerOpen && document.activeElement !== dayInput) focusItem(focusId, focusOff);
+  else if (focusId && !pickerOpen && document.activeElement !== dayInput) {
+    restoringFocus = true;
+    try { focusItem(focusId, focusOff); } finally { restoringFocus = false; }
+  }
+  outlineFrame.scrollTop = !canvasMode && renderedRoot === root ? previousTop : 0;
+  renderedRoot = root;
   Pins.draw();
   CardSheet.afterRender(canvasMode ? root : null);
 }
@@ -344,6 +351,7 @@ function renderAfterHomeAction(ids, keepHomeCaret = false) {
     if (!focusId) showTb(false);
   }
   render(keepHomeCaret);
+  queueReveal();
   if (hiddenId) announceHiddenDay(hiddenId, date);
 }
 function finishHomeEdit(id) {
@@ -430,7 +438,7 @@ function node(it) {
   t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
-  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); setTimeout(placeTb, 350); setTimeout(placeTb, 800); });
+  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); });
   t.addEventListener('blur', e => {
     setTimeout(() => { const a = document.activeElement; if (cmd && cmd.id === it.id && !(a && a.classList.contains('cdate'))) closeCmd(); }, 120);
     if (pickerOpen || clearingList) return;
@@ -515,16 +523,28 @@ function revealCaret() {
   const range = document.createRange();
   range.setStart(sel.focusNode, sel.focusOffset);
   const rect = range.getClientRects()[0] || t.getBoundingClientRect();
-  const top = $('header').getBoundingClientRect().bottom + 10;
-  const bottom = $('#tb').classList.contains('on') ? $('#tb').getBoundingClientRect().top - 4 : innerHeight;
-  if (rect.top < top) window.scrollBy(0, rect.top - top);
-  else if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom);
+  const {top, bottom} = outlineFrame.getBoundingClientRect();
+  if (rect.top < top) outlineFrame.scrollTop += rect.top - top - 6;
+  else if (rect.bottom > bottom) outlineFrame.scrollTop += rect.bottom - bottom + 6;
+}
+let revealFrame, keyboardTimer;
+function queueReveal() {
+  cancelAnimationFrame(revealFrame);
+  revealFrame = requestAnimationFrame(revealCaret);
+}
+function manualScroll() {
+  cancelAnimationFrame(revealFrame);
+  clearTimeout(keyboardTimer);
+  keyboardTimer = 0;
+}
+for (const event of ['touchmove', 'wheel', 'pointerdown']) {
+  outlineFrame.addEventListener(event, manualScroll, {passive:true});
 }
 document.addEventListener('focusin', e => {
-  if (e.target.matches('.row .t')) requestAnimationFrame(revealCaret);
+  if (!restoringFocus && e.target.matches('.row .t')) queueReveal();
 });
 function focusItem(id, off) {
-  const t = elOf(id); if (!t) return; t.focus();
+  const t = elOf(id); if (!t) return; t.focus({preventScroll:true});
   const len = t.textContent.length; off = Math.max(0, Math.min(off == null ? len : off, len));
   const r = document.createRange();
   const walker = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
@@ -582,6 +602,7 @@ function moveBetweenRows(e, id, t) {
 const textTimers = {};
 const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
+  queueReveal();
   if (homeEditId !== id) finishHomeEdit(homeEditId);
   const it = editableItem(id);
   if (!root && it && futureHomeDate({ ...it, title: editorTitle(t) })) homeEditId = id;
@@ -621,7 +642,7 @@ function onKey(e, id, t) {
   const it = editableItem(id);
   if (e.key === 'Enter' && !e.shiftKey) {
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !isDraft(id) && it.parent &&
-        it.parent !== root && !hasKids(id) && !editorTitle(t).trim()) {
+        it.parent !== root && !editorTitle(t).trim()) {
       e.preventDefault();
       doAction('out');
       return;
@@ -710,7 +731,7 @@ function doAction(a) {
     flushText(id); const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1] || vis[vis.indexOf(id) + 1] || null;
     act(() => trashTree(id));
     if (homeEditId === id) homeEditId = null;
-    focusId = prevId; focusOff = null; render();
+    focusId = prevId; focusOff = null; render(); queueReveal();
     toast('ゴミ箱へ移しました', '元に戻す', undo); return;
   }
   act(() => {
@@ -726,6 +747,16 @@ function doAction(a) {
     } else if (a === 'out') {
       if (!it.parent || it.parent === root) return; const par = items.get(it.parent);
       const psib = siblingsOf(par); const pi = psib.findIndex(x => x.id === par.id);
+      // Preserve preorder by adopting the following siblings after existing children.
+      const following = sib.slice(i + 1);
+      let order = num(kids(id).at(-1)?.order || 0);
+      for (const child of following) {
+        touch(child);
+        child.parent = id;
+        child.order = String(++order);
+        save(child);
+      }
+      if (following.length && isCollapsed(it)) setCollapsed(it, false);
       touch(it); it.parent = par.parent; psib.splice(pi + 1, 0, it); renumber(psib); save(it);
       if (!it.parent && homeEditId === id) homeEditId = null;
     } else if (a === 'up' || a === 'down') {
@@ -779,7 +810,7 @@ function pickRow(id) {
   const it = editableItem(pickFor); if (!it) { closePicker(false); return; }
   const tok = pickKind === 'lnk' ? '[[' + id + ']]' : '((' + id + '))';
   act(() => { touch(it); it.title = it.title.slice(0, pickOff) + tok + it.title.slice(pickOff); save(it); });
-  const off = pickOff + tok.length; closePicker(false); focusId = it.id; focusOff = off; render();
+  const off = pickOff + tok.length; closePicker(false); focusId = it.id; focusOff = off; render(); queueReveal();
 }
 $('#pkQ').addEventListener('input', fillPicker);
 $('#pkClose').addEventListener('click', () => closePicker(true));
@@ -863,71 +894,52 @@ function runCmd(c) {
   if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
   if (c.pin) { focusItem(id, at); Pins.toggle(id); return; }
   act(() => { touch(it); c.run(it); save(it); }); // a step of its own: 取消 takes back the command, not the words
-  focusId = id; focusOff = at; render(false);
+  focusId = id; focusOff = at; render(false); queueReveal();
 }
-function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); placeTbCover(); }
-function placeTb() {
-  // iPhone: a fixed element is placed against the page's layout viewport, and Safari scrolls that viewport
-  // when a lower row gets focus. So the bar is put at the bottom of the *visible* area, measured from its top.
-  const tb = $('#tb'), vv = window.visualViewport;
-  if (!vv) { tb.style.top = ''; tb.style.bottom = '0px'; return; }
-  const h = tb.offsetHeight || 48;
-  tb.style.bottom = 'auto';
-  tb.style.top = Math.round(vv.offsetTop + vv.height - h) + 'px';
-}
-let placeRaf = 0;
-function placeTbSoon() { cancelAnimationFrame(placeRaf); placeRaf = requestAnimationFrame(placeTb); }
-const tbCover = $('#tbCover');
-let tbCoverTimer = 0;
-function placeToast() {
-  const vv = window.visualViewport;
-  const bottom = Math.round(vv.offsetTop + vv.height);
-  const inset = document.documentElement.clientHeight - bottom;
-  $('#toast').style.setProperty('--toast-inset', inset + 'px');
-}
-function placeTbCover() {
-  tbCover.hidden = true;
-  const vv = window.visualViewport;
-  if (!vv || tbCoverTimer || !$('#tb').classList.contains('on')) return;
-  // Measure the existing page without the cover contributing to its scrollable area.
-  const top = vv.pageTop + vv.height;
-  const height = Math.min(320, Math.floor(document.scrollingElement.scrollHeight - top));
-  if (height <= 0) return;
-  tbCover.style.top = top + 'px';
-  tbCover.style.height = height + 'px';
-  tbCover.hidden = false;
-}
-function onViewportScroll() {
-  placeTbSoon();
-  placeToast();
-  tbCover.hidden = true;
-  clearTimeout(tbCoverTimer);
-  tbCoverTimer = setTimeout(() => { tbCoverTimer = 0; placeTbCover(); }, 150);
-}
+function showTb(on) { $('#tb').classList.toggle('on', on); }
+
 if (window.visualViewport) {
-  const header = $('header');
-  // Normal document scrolling is handled by fixed positioning alone.
-  function placeHeader() {
-    header.style.setProperty('--pan', visualViewport.offsetTop + 'px');
+  const vv = visualViewport;
+  let keyboardOpen = false, panTimer;
+  // Safari may pan the layout viewport during focus. Reset only the outer
+  // viewport once the pan settles. Never move the editor's scroll frame.
+  function settlePan() {
+    clearTimeout(panTimer);
+    if (vv.scale !== 1) return;
+    if (!vv.offsetTop && !window.scrollY) {
+      document.body.style.top = '';
+      return;
+    }
+    if (!window.scrollY && document.body.style.top === vv.offsetTop + 'px') return;
+    panTimer = setTimeout(() => {
+      if (vv.scale !== 1) return;
+      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
+      // Some keyboards keep a visual offset even at document scrollY zero.
+      document.body.style.top = vv.offsetTop + 'px';
+    }, 80);
   }
-  placeHeader();
-  visualViewport.addEventListener('scroll', placeHeader);
-  visualViewport.addEventListener('resize', placeHeader);
-  let keyboardOpen = false;
-  visualViewport.addEventListener('resize', () => {
-    placeTbSoon(); placeToast(); placeTbCover();
-    if (visualViewport.scale !== 1) return;
-    requestAnimationFrame(revealCaret);
-    const open = document.documentElement.clientHeight - visualViewport.height > 120;
-    if (keyboardOpen && !open && homeEditId && document.activeElement === elOf(homeEditId)) {
-      document.activeElement.blur();
+  function fitViewport() {
+    if (vv.scale !== 1) return;
+    document.body.style.setProperty('--visible-height', vv.height + 'px');
+    settlePan();
+    const open = document.documentElement.clientHeight - vv.height > 120;
+    if (open && (!keyboardOpen || keyboardTimer)) {
+      clearTimeout(keyboardTimer);
+      keyboardTimer = setTimeout(() => {
+        keyboardTimer = 0;
+        queueReveal();
+      }, 100);
+    }
+    if (!open) {
+      clearTimeout(keyboardTimer);
+      keyboardTimer = 0;
+      if (keyboardOpen && homeEditId && document.activeElement === elOf(homeEditId)) document.activeElement.blur();
     }
     keyboardOpen = open;
-  });
-  visualViewport.addEventListener('scroll', onViewportScroll);
-  window.addEventListener('scroll', onViewportScroll);
-  if (window.ResizeObserver) new ResizeObserver(placeTbCover).observe(document.body);
-  placeToast();
+  }
+  vv.addEventListener('resize', fitViewport);
+  vv.addEventListener('scroll', settlePan);
+  fitViewport();
 }
 for (const b of document.querySelectorAll('#tb button')) {
   b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard open

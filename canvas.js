@@ -94,7 +94,7 @@ const CanvasStage = (() => {
     }
     const entering = mapId !== id || viewport.hidden;
     mapId = id; viewport.hidden = false; document.body.classList.add('canvas-mode');
-    if (entering) window.scrollTo(0, 0);
+    if (entering) outlineFrame.scrollTop = 0;
     layoutViewport();
     const saved = getViews()[id];
     view = saved && Number.isFinite(saved.scale) && Number.isFinite(saved.x) && Number.isFinite(saved.y)

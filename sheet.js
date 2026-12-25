@@ -78,7 +78,7 @@ const CardSheet = (() => {
   function afterRender(map) {
     if (entering && root === id && !map) {
       const offset = $('#list').getBoundingClientRect().top - body.getBoundingClientRect().top;
-      window.scrollBy(0, offset + body.scrollTop - (full.hidden ? 0 : full.offsetHeight + 12));
+      outlineFrame.scrollTop = offset + body.scrollTop - (full.hidden ? 0 : full.offsetHeight + 12);
       close();
       return;
     }
