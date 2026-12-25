@@ -13,12 +13,26 @@
 :root{--fg:#222;--sub:#888;--line:#e4e4e4;--acc:#2f6fb0;--bg:#fafafa;--tb:48px;--side:0px}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,"Hiragino Sans",sans-serif;-webkit-text-size-adjust:100%}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;background:var(--bg);border-bottom:1px solid var(--line)}
-header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header button{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px}
-#crumbs{padding:6px 14px 0;font-size:14px;color:var(--sub)}
+html{--head:calc(49px + env(safe-area-inset-top));scroll-padding-top:calc(var(--head) + 6px)}
+body{padding-top:var(--head)}
+header{position:fixed;top:0;left:var(--side);right:0;height:var(--head);box-shadow:0 2px 5px #0000000d;transform:translateY(var(--pan,0px));z-index:5;display:flex;align-items:center;gap:5px;padding:env(safe-area-inset-top) 8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{min-width:0;font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{flex:none;min-width:40px;height:40px;white-space:nowrap;color:var(--acc);font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:0 6px}
+#crumbs{min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none;font-size:14px;color:var(--sub)}
 #crumbs a{color:var(--acc);text-decoration:none}
-#sync{font-size:12px;color:var(--sub)}
+#sync{flex:none;white-space:nowrap;font-size:12px;color:var(--sub)}
+#sync[role="img"]{width:16px;text-align:center;color:var(--acc)}
+#btnBack{font-size:20px;border:0;background:none}
+header [hidden]{display:none}
+@media(max-width:420px){
+  header{gap:2px;padding-inline:3px}
+  header button,header #btnSide{width:40px;padding:0}
+  #sync{font-size:11px}
+}
+@media(max-width:350px){
+  header{gap:1px;padding-inline:1px}
+  #sync{font-size:10px}
+}
 main{padding:8px 8px calc(var(--tb) + 40vh)}
 .row{display:flex;align-items:flex-start;gap:2px;position:relative}
 .tog{width:22px;flex:none;text-align:center;color:var(--sub);font-size:12px;line-height:28px;cursor:pointer;user-select:none}
@@ -87,14 +101,14 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #login button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff}
 
 /* Canvas stage 1 (outline styles above stay untouched). */
-#viewBar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 14px;background:var(--bg)}
-#viewSwitch,#dayNav{display:flex;gap:4px}
+#viewBar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 10px;min-height:46px;background:var(--bg)}
+#dayNav{display:flex;gap:4px}
 #dayNav{margin-left:auto}
 #viewBar[hidden],#viewBar [hidden],#canvas[hidden],#canvasEmpty[hidden]{display:none}
 #viewBar button,#dayCalendar{display:grid;place-items:center;min-width:40px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--sub);font:inherit;font-size:14px}
-#viewBar button[aria-pressed="true"]{color:var(--acc);border-color:var(--acc);background:#eef2f7}
-#viewBar button:disabled{opacity:.45}
-#viewBar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+header button[aria-pressed="true"]{color:var(--acc);border-color:var(--acc);background:#eef2f7}
+header button:disabled,#viewBar button:disabled{opacity:.45}
+#viewSwitch svg,#viewBar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #dayCalendar{position:relative}
 #dayCalendar:focus-within{outline:2px solid var(--acc);outline-offset:1px}
 #dayInput{position:absolute;inset:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
@@ -141,7 +155,7 @@ body.canvas-mode{overflow:hidden}
 
 /* Sidebar with pinned rows: over the page on a phone, beside it on a computer. */
 body.side-dock{--side:248px;padding-left:var(--side)}
-header #btnSide{flex:none;display:grid;place-items:center;width:44px;height:40px;margin:-6px -4px -6px -10px;padding:0;border:0;background:none;color:#555}
+header #btnSide{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:#555}
 header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:none}
 #btnSide svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 #side{position:fixed;left:0;top:0;bottom:0;width:min(300px,82vw);display:flex;flex-direction:column;background:#f3f4f5;border-right:1px solid var(--line);z-index:26;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -168,16 +182,11 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </style>
 </head>
 <body>
-<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button></header>
-<div id="crumbs"></div>
+<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="10" height="7" rx="1"/><rect x="16" y="4" width="5" height="12" rx="1"/><rect x="3" y="14" width="10" height="6" rx="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
 <div id="viewBar" hidden>
-<div id="viewSwitch" hidden aria-label="表示切り替え">
-<button type="button" data-mode="outline" aria-label="アウトライン" title="アウトライン"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg></button>
-<button type="button" data-mode="canvas" aria-label="キャンバス" title="キャンバス"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="10" height="7" rx="1"/><rect x="16" y="4" width="5" height="12" rx="1"/><rect x="3" y="14" width="10" height="6" rx="1"/></svg></button>
-</div>
+<div id="crumbs"></div>
 <div id="dayNav" aria-label="日付の移動">
 <button type="button" id="dayBack" aria-label="前の日" title="前の日" hidden>‹</button>
-<button type="button" id="dayToday">今日</button>
 <button type="button" id="dayNext" aria-label="次の日" title="次の日" hidden>›</button>
 <label id="dayCalendar" title="カレンダー" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg>
@@ -221,9 +230,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </aside>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=21"></script>
-<script src="pins.js?v=21"></script>
-<script src="sheet.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="canvas.js?v=22"></script>
+<script src="pins.js?v=22"></script>
+<script src="sheet.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

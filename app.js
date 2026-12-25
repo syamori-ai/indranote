@@ -210,9 +210,19 @@ function hashRoot() {
   try { return decodeURIComponent(location.hash.slice(1)); } catch (_) { return ''; }
 }
 let root = hashRoot();
-function replaceRoot(id) {
+// Keep only app page IDs. Replacing a virtual date must not add a back step.
+let trail = history.state?.indranoteTrail ?? [];
+const back = $('#btnBack');
+back.onclick = () => {
+  homeEditId = focusId = null;
+  replaceRoot(trail.length ? trail.at(-1) : items.get(root)?.parent || '', trail.slice(0, -1));
+  window.scrollTo(0, 0);
+  render();
+};
+function replaceRoot(id, previous = trail) {
+  trail = previous;
   root = id;
-  history.replaceState(history.state, '', '#' + encodeURIComponent(id));
+  history.replaceState({...history.state, indranoteTrail: trail}, '', '#' + encodeURIComponent(id));
 }
 function openDay(day) {
   location.hash = encodeURIComponent(findDay(day)?.id || dayId(day));
@@ -230,7 +240,10 @@ const dayInput = $('#dayInput');
 const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
 function updateViewBar(virtual, canvasMode) {
   CanvasStage.controls(root, canvasMode, virtual);
-  $('#viewBar').hidden = !$('#login').hidden;
+  const signedOut = !$('#login').hidden;
+  back.hidden = dayToday.hidden = signedOut;
+  back.disabled = !root && !trail.length;
+  $('#viewBar').hidden = signedOut || !root;
   const day = dateFromId(root) || dateOf(items.get(root));
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
@@ -495,6 +508,21 @@ function paint(t, text, interactive = true) {
   t.dataset.painted = '1';
 }
 function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; const r = sel.getRangeAt(0); const pre = r.cloneRange(); pre.selectNodeContents(t); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
+// Correct the caret after focus or keyboard resizing, without fighting manual scrolling.
+function revealCaret() {
+  const t = document.activeElement, sel = getSelection();
+  if (!t?.matches('.row .t') || !sel.rangeCount || !t.contains(sel.focusNode)) return;
+  const range = document.createRange();
+  range.setStart(sel.focusNode, sel.focusOffset);
+  const rect = range.getClientRects()[0] || t.getBoundingClientRect();
+  const top = $('header').getBoundingClientRect().bottom + 10;
+  const bottom = $('#tb').classList.contains('on') ? $('#tb').getBoundingClientRect().top - 4 : innerHeight;
+  if (rect.top < top) window.scrollBy(0, rect.top - top);
+  else if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom);
+}
+document.addEventListener('focusin', e => {
+  if (e.target.matches('.row .t')) requestAnimationFrame(revealCaret);
+});
 function focusItem(id, off) {
   const t = elOf(id); if (!t) return; t.focus();
   const len = t.textContent.length; off = Math.max(0, Math.min(off == null ? len : off, len));
@@ -592,6 +620,12 @@ function onKey(e, id, t) {
   }
   const it = editableItem(id);
   if (e.key === 'Enter' && !e.shiftKey) {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !isDraft(id) && it.parent &&
+        it.parent !== root && !hasKids(id) && !editorTitle(t).trim()) {
+      e.preventDefault();
+      doAction('out');
+      return;
+    }
     e.preventDefault(); const off = caret(t);
     act(() => {
       flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
@@ -871,10 +905,19 @@ function onViewportScroll() {
   tbCoverTimer = setTimeout(() => { tbCoverTimer = 0; placeTbCover(); }, 150);
 }
 if (window.visualViewport) {
+  const header = $('header');
+  // Normal document scrolling is handled by fixed positioning alone.
+  function placeHeader() {
+    header.style.setProperty('--pan', visualViewport.offsetTop + 'px');
+  }
+  placeHeader();
+  visualViewport.addEventListener('scroll', placeHeader);
+  visualViewport.addEventListener('resize', placeHeader);
   let keyboardOpen = false;
   visualViewport.addEventListener('resize', () => {
     placeTbSoon(); placeToast(); placeTbCover();
     if (visualViewport.scale !== 1) return;
+    requestAnimationFrame(revealCaret);
     const open = document.documentElement.clientHeight - visualViewport.height > 120;
     if (keyboardOpen && !open && homeEditId && document.activeElement === elOf(homeEditId)) {
       document.activeElement.blur();
@@ -897,13 +940,27 @@ function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
 window.addEventListener('hashchange', () => {
   homeEditId = null;
-  root = hashRoot(); focusId = null; render();
+  const next = hashRoot();
+  // Browser back/forward restores the trail saved on that entry.
+  replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
+  focusId = null; render();
 });
 
 // ---------- Store: Google Sheets (swap this section to change storage) ----------
 let token = null, tokenClient = null, rowOf = {}, syncing = false, syncTimer = 0, syncAgain = false;
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + CONF.sheetId;
-function setSync(s) { $('#sync').textContent = s; }
+function setSync(s) {
+  const el = $('#sync');
+  const mark = s === '保存済み' ? '✓' : s === '同期中…' ? '↻' : '';
+  el.textContent = mark || s;
+  if (mark) {
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', s.replace('…', ''));
+  } else {
+    el.removeAttribute('role');
+    el.removeAttribute('aria-label');
+  }
+}
 async function api(path, opt) {
   if (!token) throw new Error('auth');
   const r = await fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
@@ -1032,7 +1089,7 @@ function login(prompt) {
   if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {
     if (r.error) { toast('サインインできませんでした：' + r.error); return; }
-    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; $('#viewBar').hidden = false; Pins.draw(); sync();
+    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; updateViewBar(!alive(items.get(root)) && !!dateFromId(root), document.body.classList.contains('canvas-mode')); Pins.draw(); sync();
     setTimeout(() => { token = null; $('#btnConn').hidden = false; setSync('再接続が必要'); }, (r.expires_in - 60) * 1000);
   } });
   tokenClient.requestAccessToken({ prompt: prompt || '' });
@@ -1066,10 +1123,11 @@ setInterval(() => { for (const r of document.querySelectorAll('.row')) { const i
 Pins.load();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-if (!root || (standalone && navigationType !== 'reload') ||
+if ((!root && !history.state?.indranoteTrail) || (standalone && navigationType !== 'reload') ||
     (navigationType !== 'navigate' && lsGet('in.leftDay', today()) !== today())) {
   replaceRoot(findDay(today())?.id || dayId(today()));
 }
+replaceRoot(root);
 if (!lsGet('in.signedIn', false) && !items.size) { $('#login').hidden = false; $('#list').hidden = true; $('#btnLogin').addEventListener('click', () => { $('#list').hidden = false; }); }
 else { $('#btnConn').hidden = false; }
 render();
