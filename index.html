@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="INDRANOTE">
 <meta name="theme-color" content="#fafafa">
 <style>
-:root{--fg:#222;--sub:#888;--line:#e4e4e4;--acc:#2f6fb0;--bg:#fafafa;--tb:48px}
+:root{--fg:#222;--sub:#888;--line:#e4e4e4;--acc:#2f6fb0;--bg:#fafafa;--tb:48px;--side:0px}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,"Hiragino Sans",sans-serif;-webkit-text-size-adjust:100%}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -37,10 +37,10 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .el{flex:none;font-size:13px;color:var(--sub);margin:3px 4px 0 6px}
 .due{flex:none;font-size:12px;color:#b05a2f;margin:4px 4px 0 6px}
 .ch{margin-left:20px;border-left:1px solid var(--line);padding-left:2px}
-#tb{position:fixed;left:0;right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
+#tb{position:fixed;left:var(--side);right:0;bottom:0;height:var(--tb);display:none;background:#f3f3f3;border-top:1px solid #ddd;z-index:20}
 #tb.on{display:flex}
 #tb::after{content:"";position:absolute;top:100%;left:0;right:0;height:320px;background:#f3f3f3;pointer-events:none}
-#tbCover{position:absolute;left:0;right:0;background:#f3f3f3;pointer-events:none;z-index:19}
+#tbCover{position:absolute;left:var(--side);right:0;background:#f3f3f3;pointer-events:none;z-index:19}
 #tbs{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #tbs::-webkit-scrollbar{display:none}
 #tb button{flex:none;width:52px;height:var(--tb);border:0;background:none;font-size:20px;color:#333;padding:0}
@@ -73,7 +73,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 .backs .bi{padding:8px 10px;margin:6px 0;background:#fff;border:1px solid var(--line);border-radius:10px;white-space:pre-wrap;cursor:pointer}
 .backs .bi small{display:block;color:var(--sub);font-size:12px}
 #kb{border-left:1px solid #ddd!important}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tb) + 16px + var(--toast-inset, 0px));background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
+#toast{position:fixed;left:calc(50% + var(--side) / 2);transform:translateX(-50%);bottom:calc(var(--tb) + 16px + var(--toast-inset, 0px));background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:40;max-width:90vw}
 #login{padding:40px 20px;text-align:center}
 #login button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff}
 
@@ -91,7 +91,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #dayInput{position:absolute;inset:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
 #dayInput::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
 body.canvas-mode{overflow:hidden}
-#canvas{position:fixed;bottom:0;left:0;right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:#f5f5f5;user-select:none;-webkit-user-select:none;--handle:44px;--grip:12px}
+#canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:#f5f5f5;user-select:none;-webkit-user-select:none;--handle:44px;--grip:12px}
 #canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
 #canvasEmpty{position:absolute;inset:32px 20px auto;color:var(--sub);text-align:center;font-size:14px;pointer-events:none}
 .canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:#fff;border:1px solid #ddd;border-radius:9px;box-shadow:0 1px 4px #0000000b;cursor:grab;overflow:hidden}
@@ -105,10 +105,37 @@ body.canvas-mode{overflow:hidden}
 .canvas-sized .canvas-meta{max-height:14px;overflow:hidden;flex-wrap:nowrap;white-space:nowrap}
 .canvas-handle{position:absolute;right:0;bottom:0;width:min(var(--handle),50%);height:min(var(--handle),50%);cursor:nwse-resize}
 .canvas-handle::after{content:"";position:absolute;right:3px;bottom:3px;width:min(var(--grip),70%);height:min(var(--grip),70%);border-right:2px solid #a9bdd8;border-bottom:2px solid #a9bdd8;border-radius:1px}
+
+/* Sidebar with pinned rows: over the page on a phone, beside it on a computer. */
+body.side-dock{--side:248px;padding-left:var(--side)}
+header #btnSide{flex:none;display:grid;place-items:center;width:44px;height:40px;margin:-6px -4px -6px -10px;padding:0;border:0;background:none;color:#555}
+header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:none}
+#btnSide svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+#side{position:fixed;left:0;top:0;bottom:0;width:min(300px,82vw);display:flex;flex-direction:column;background:#f3f4f5;border-right:1px solid var(--line);z-index:26;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.side-dock #side{width:var(--side);z-index:6}
+#sideShade{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:25;touch-action:none}
+#side .hd{display:flex;align-items:center;min-height:46px;padding:0 6px 0 14px}
+#side .hd b{flex:1;font-size:13px;color:var(--sub)}
+#side button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#side #sideEdit{min-width:52px;min-height:40px;font-size:14px;color:var(--acc)}
+#sideEmpty{margin:4px 14px;font-size:14px;color:var(--sub)}
+#sideList{list-style:none;margin:0;padding:0 6px 24px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#sideList li{position:relative;display:flex;align-items:center;border-radius:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#sideList .go{flex:1;min-width:0;min-height:48px;padding:5px 8px;text-align:left;line-height:1.35;border-radius:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
+#sideList .go b,#sideList .go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sideList .go b{font-size:15px;font-weight:400}
+#sideList .go small{font-size:11px;color:var(--sub)}
+#sideList .go[aria-current]{background:#e3ebf4;color:var(--acc)}
+#sideList [data-act]{flex:none;min-width:40px;min-height:44px;padding:0 6px;font-size:15px}
+#sideList [data-act="off"]{font-size:13px;color:#b03a2e}
+#sideList [data-act]:disabled{opacity:.25}
+#sideList .lift{z-index:1;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#sideList.sorting{cursor:grabbing}
+@media (hover:hover){#sideList .go:hover{background:#e9ebee}}
 </style>
 </head>
 <body>
-<header><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button></header>
+<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button></header>
 <div id="crumbs"></div>
 <div id="viewBar" hidden>
 <div id="viewSwitch" hidden aria-label="表示切り替え">
@@ -145,9 +172,16 @@ body.canvas-mode{overflow:hidden}
 </div><button id="kb" data-a="kb" title="キーボードを閉じる">⌨<small>閉じる</small></button></div>
 <div id="picker"><div><div class="hd"><b id="pkTitle"></b><button id="pkClose">閉じる</button></div><input id="pkQ" placeholder="行を探す"><ul id="pkList"></ul></div></div>
 <div id="tbCover" hidden aria-hidden="true"></div>
+<div id="sideShade" hidden></div>
+<aside id="side" aria-label="サイドバー" hidden>
+<div class="hd"><b>ピン留め</b><button type="button" id="sideEdit" aria-pressed="false" hidden>編集</button></div>
+<p id="sideEmpty">よく使う行を書いているときに、⌘メニューの「ピン留め」を選ぶと、ここに並びます。</p>
+<ul id="sideList"></ul>
+</aside>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="canvas.js?v=18"></script>
+<script src="pins.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

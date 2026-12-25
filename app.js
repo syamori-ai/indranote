@@ -149,6 +149,7 @@ function save(it) {
   }
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
   if (refreshDayControls) updateViewBar(false, false);
+  Pins.changed();
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
@@ -306,6 +307,7 @@ function render(keepHomeCaret = true) {
   $('#title').textContent = virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   else if (focusId && !pickerOpen && document.activeElement !== dayInput) focusItem(focusId, focusOff);
+  Pins.draw();
 }
 
 function announceHiddenDay(id, date) {
@@ -745,6 +747,7 @@ const CMDS = [
   { g: '期日', label: '期日を消す', keys: 'clear けす 消す きじつ 期日', run: it => { it.due = ''; applyRules(it); } },
   { g: 'リンク', label: '［ ］ リンク', keys: 'page reference link りんく リンク', pick: 'lnk' },
   { g: 'リンク', label: '（ ） 参照', keys: 'block reference さんしょう 参照', pick: 'emb' },
+  { g: 'サイドバー', get label() { return cmd && Pins.has(cmd.id) ? 'ピン留めを外す' : 'ピン留め'; }, keys: 'pin ぴん ぴんどめ ピン ピンどめ ピン留め はずす 外す', pin: true },
 ];
 let cmd = null; // { id, start, sel }
 function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
@@ -784,6 +787,7 @@ function runCmd(c) {
   if (!cmd) return; const id = cmd.id, at = stripSlash(); closeCmd();
   const it = editableItem(id);
   if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
+  if (c.pin) { focusItem(id, at); Pins.toggle(id); return; }
   // merge with the undo step of stripping the slash, so one 取消 undoes both
   const snap = undoStack.pop(); pending = snap || new Map();
   try { touch(it); c.run(it); save(it); } finally { undoStack.push(pending); redoStack.length = 0; pending = null; }
@@ -965,7 +969,7 @@ async function syncPlacements() {
   for (const [key,p] of sent) if (placements.get(key)===p) plDirty.delete(key);
   persistPlacements();
 }
-const unsent = () => dirty.size + plDirty.size;
+const unsent = () => dirty.size + plDirty.size + Pins.unsent();
 async function sync() {
   if (!token) return;
   if (syncing) { syncAgain=true; return; }
@@ -976,8 +980,11 @@ async function sync() {
     catch (e) { failed=e; if (e.message !== 'auth') console.warn(e); }
     try { if (!CanvasStage.busy()) await syncPlacements(); }
     catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
+    try { await Pins.sync(); }
+    catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');
     if (!document.activeElement || !document.activeElement.classList.contains('t')) CanvasStage.requestRender();
+    Pins.draw();
   } finally { syncing = false; if (syncAgain) { syncAgain=false; clearTimeout(syncTimer); syncTimer=setTimeout(sync,1500); } }
 }
 function scheduleSync() { setSync(token ? '未送信 ' + unsent() : (unsent() ? '端末内に保存（' + unsent() + '）' : '')); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
@@ -985,7 +992,7 @@ function login(prompt) {
   if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {
     if (r.error) { toast('サインインできませんでした：' + r.error); return; }
-    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; $('#viewBar').hidden = false; sync();
+    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; $('#viewBar').hidden = false; Pins.draw(); sync();
     setTimeout(() => { token = null; $('#btnConn').hidden = false; setSync('再接続が必要'); }, (r.expires_in - 60) * 1000);
   } });
   tokenClient.requestAccessToken({ prompt: prompt || '' });
@@ -1016,6 +1023,7 @@ setInterval(() => { if (!dirty.size) sync(); }, 60000);
 setInterval(() => { for (const r of document.querySelectorAll('.row')) { const it = items.get(r.dataset.id); if (it && state(it) === 'now') { const e = r.querySelector('.el'); if (e) e.textContent = elapsed(it); } } }, 15000);
 
 // ---------- start ----------
+Pins.load();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!root || (standalone && navigationType !== 'reload') ||
