@@ -764,9 +764,9 @@ const CMDS = [
   ...[['yellow', '黄', 'きいろ 黄色'], ['red', '赤', 'あか 赤色'], ['green', '緑', 'みどり 緑色'], ['blue', '青', 'あお 青色'], ['purple', '紫', 'むらさき 紫色'], ['gray', 'グレー', 'grey ぐれー はいいろ 灰色'], ['', '色を消す', 'いろをけす けす 消す']]
     .map(([color, label, keys]) => ({ g: '背景色', label, color, keys: color + ' ' + keys + ' いろ 色 はいけいしょく 背景色 color', run: it => { it.color = color; } })),
 ];
-let cmd = null; // { id, start, sel }
+let cmd = null; // { id, start, end, sel, from: the last undo step before the menu opened }
 function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
-function openCmd(id, start) { cmd = { id, start, end: start + 1, sel: 0 }; fillCmd(''); $('#cmd').classList.add('on'); }
+function openCmd(id, start) { cmd = { id, start, end: start + 1, sel: 0, from: cmd && cmd.id === id && cmd.start === start ? cmd.from : undoStack.at(-1) }; fillCmd(''); $('#cmd').classList.add('on'); }
 function closeCmd() { cmd = null; $('#cmd').classList.remove('on'); }
 function cmdMatches(q) { // best matches first: name, then a word that starts with q, then anything containing q
   q = (q || '').toLowerCase(); if (!q) return CMDS;
@@ -808,7 +808,15 @@ function stripSlash() { // take the typed "/..." out of the row; returns where i
   const t = elOf(cmd.id); const it = editableItem(cmd.id); const raw = it.title; const end = Math.max(cmd.end || 0, cmd.start + 1);
   const src = t.dataset.painted ? raw : t.textContent; const txt = src.slice(0, cmd.start) + src.slice(end);
   if (!t.dataset.painted) t.textContent = txt; clearTimeout(textTimers[cmd.id]); delete textTimers[cmd.id];
-  act(() => { touch(it); it.title = txt.replace(/\u200b/g, ''); save(it); });
+  const clean = txt.replace(/\u200b/g, '');
+  // Pauses while typing "/..." saved it as steps of their own. Leave at most one: the words written before the slash.
+  const at = cmd.from ? undoStack.lastIndexOf(cmd.from) + 1 : 0, typed = cmd.from && !at ? [] : undoStack.slice(at);
+  if (typed.length && typed[0].has(cmd.id) && typed.every((s, i) => i === 0 || (s.size === 1 && s.has(cmd.id)))) {
+    const first = typed[0], old = first.get(cmd.id);
+    undoStack.splice(at, typed.length, ...(first.size === 1 && old && old.title === clean ? [] : [first]));
+    if (it.title !== clean) { it.title = clean; save(it); }
+  } else if (it.title !== clean) act(() => { touch(it); it.title = clean; save(it); });
+  cmd.from = undoStack.at(-1);
   return cmd.start;
 }
 function runCmd(c) {
@@ -816,9 +824,7 @@ function runCmd(c) {
   const it = editableItem(id);
   if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
   if (c.pin) { focusItem(id, at); Pins.toggle(id); return; }
-  // merge with the undo step of stripping the slash, so one 取消 undoes both
-  const snap = undoStack.pop(); pending = snap || new Map();
-  try { touch(it); c.run(it); save(it); } finally { undoStack.push(pending); redoStack.length = 0; pending = null; }
+  act(() => { touch(it); c.run(it); save(it); }); // a step of its own: 取消 takes back the command, not the words
   focusId = id; focusOff = at; render(false);
 }
 function showTb(on) { $('#tb').classList.toggle('on', on); placeTb(); placeTbCover(); }
