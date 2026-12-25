@@ -64,6 +64,7 @@ const CanvasStage = (() => {
     const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
     c.setAttribute('role', 'button'); c.tabIndex = 0;
     c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = encodeURIComponent(it.id); } });
+    showColor(c, it);
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
       const label = {later:'LATER', now:'NOW', done:'完了', review:'再検討', cancel:'中止'}[s];

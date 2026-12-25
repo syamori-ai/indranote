@@ -10,8 +10,8 @@ const CONF = {
   sheet: 'Items',
   scope: 'https://www.googleapis.com/auth/spreadsheets',
 };
-const COLS = ['id','title','body','parent','order','check','status','due','review','doneAt','estMin','contextUrl','docsId','createdAt','updatedAt','deletedAt','oldId','oldProject','startedAt','finishedAt'];
-const LASTCOL = 'T';
+const COLS = ['id','title','body','parent','order','check','status','due','review','doneAt','estMin','contextUrl','docsId','createdAt','updatedAt','deletedAt','oldId','oldProject','startedAt','finishedAt','color'];
+const LASTCOL = 'U';
 
 // ---------- small helpers ----------
 const $ = s => document.querySelector(s);
@@ -362,6 +362,9 @@ function backlinks(id) {
   }
   return box;
 }
+const COLORS = ['yellow', 'red', 'green', 'blue', 'purple', 'gray'];
+function colorOf(it) { const c = String(it.color || '').trim().toLowerCase(); return COLORS.includes(c) ? c : ''; } // an unknown value is kept, but not shown
+function showColor(el, it) { const c = colorOf(it); if (c) el.dataset.color = c; else delete el.dataset.color; }
 function node(it) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
@@ -382,6 +385,7 @@ function node(it) {
     row.classList.toggle('has-mk', s !== 'none');
     row.classList.toggle('done', s === 'done');
     row.classList.toggle('cancel', s === 'cancel');
+    showColor(row, current);
     box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
     mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
     due.textContent = (current.due || '').slice(5).replace('-', '/');
@@ -570,7 +574,15 @@ function onKey(e, id, t) {
   if (e.isComposing || e.keyCode === 229) return;
   if (cmd && cmd.id === id) {
     const list = cmdMatches(cmdQuery(t) || '');
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cmd.sel = (cmd.sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % Math.max(1, list.length); fillCmd(cmdQuery(t) || ''); return; }
+    const first = cmdQuery(t) ? -1 : list.findIndex(c => 'color' in c), onColor = first >= 0 && cmd.sel >= first; // the colours are one line in the open menu
+    if (onColor && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); cmd.sel = Math.min(list.length - 1, Math.max(first, cmd.sel + (e.key === 'ArrowRight' ? 1 : -1))); fillCmd(''); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); const down = e.key === 'ArrowDown';
+      if (onColor) cmd.sel = down ? 0 : first - 1;
+      else if (first >= 0 && !down && cmd.sel === 0) cmd.sel = first;
+      else cmd.sel = (cmd.sel + (down ? 1 : -1) + list.length) % Math.max(1, list.length);
+      fillCmd(cmdQuery(t) || ''); return;
+    }
     if (e.key === 'Enter') { e.preventDefault(); if (list[cmd.sel] && !list[cmd.sel].date) runCmd(list[cmd.sel]); return; }
     if (e.key === 'Escape') { e.preventDefault(); closeCmd(); return; }
   }
@@ -748,6 +760,9 @@ const CMDS = [
   { g: 'リンク', label: '［ ］ リンク', keys: 'page reference link りんく リンク', pick: 'lnk' },
   { g: 'リンク', label: '（ ） 参照', keys: 'block reference さんしょう 参照', pick: 'emb' },
   { g: 'サイドバー', get label() { return cmd && Pins.has(cmd.id) ? 'ピン留めを外す' : 'ピン留め'; }, keys: 'pin ぴん ぴんどめ ピン ピンどめ ピン留め はずす 外す', pin: true },
+  // Last in the list, so typed words still find the older commands first; the open menu shows them on top as one line.
+  ...[['yellow', '黄', 'きいろ 黄色'], ['red', '赤', 'あか 赤色'], ['green', '緑', 'みどり 緑色'], ['blue', '青', 'あお 青色'], ['purple', '紫', 'むらさき 紫色'], ['gray', 'グレー', 'grey ぐれー はいいろ 灰色'], ['', '色を消す', 'いろをけす けす 消す']]
+    .map(([color, label, keys]) => ({ g: '背景色', label, color, keys: color + ' ' + keys + ' いろ 色 はいけいしょく 背景色 color', run: it => { it.color = color; } })),
 ];
 let cmd = null; // { id, start, sel }
 function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
@@ -758,13 +773,26 @@ function cmdMatches(q) { // best matches first: name, then a word that starts wi
   const score = c => c.label.toLowerCase().includes(q) ? 0 : c.keys.toLowerCase().split(' ').some(w => w.startsWith(q)) ? 1 : c.keys.toLowerCase().includes(q) ? 2 : 9;
   return CMDS.map((c, i) => [score(c), i, c]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
+function swatch(color) { const m = document.createElement('span'); m.className = 'sw'; if (color) m.dataset.color = color; return m; }
 function fillCmd(q) {
   const box = $('#cmd'); box.textContent = ''; const list = cmdMatches(q); let g = '';
   if (!list.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '該当なし'; box.appendChild(d); return; }
   if (cmd.sel >= list.length) cmd.sel = 0;
+  if (!q) {
+    const h = document.createElement('div'); h.className = 'cg'; h.textContent = '背景色'; box.appendChild(h);
+    const line = document.createElement('div'); line.className = 'cc'; box.appendChild(line); const now = colorOf(editableItem(cmd.id));
+    list.forEach((c, i) => {
+      if (!('color' in c)) return;
+      const d = document.createElement('div'); d.className = 'cb' + (i === cmd.sel ? ' sel' : ''); d.setAttribute('role', 'button'); d.setAttribute('aria-label', c.color ? '背景色 ' + c.label : c.label);
+      const m = swatch(c.color); if (!c.color) m.textContent = '×'; else if (c.color === now) { m.textContent = '✓'; m.classList.add('now'); }
+      d.appendChild(m); d.addEventListener('mousedown', e => e.preventDefault()); d.addEventListener('click', () => runCmd(c)); line.appendChild(d);
+    });
+  }
   list.forEach((c, i) => {
+    if (!q && 'color' in c) return;
     if (!q && c.g !== g) { g = c.g; const h = document.createElement('div'); h.className = 'cg'; h.textContent = g; box.appendChild(h); }
-    const d = document.createElement('div'); d.className = 'ci' + (i === cmd.sel ? ' sel' : ''); d.textContent = c.label;
+    const d = document.createElement('div'); d.className = 'ci' + (i === cmd.sel ? ' sel' : ''); d.textContent = c.color ? '背景色：' + c.label : c.label;
+    if (c.color) d.prepend(swatch(c.color));
     d.addEventListener('mousedown', e => e.preventDefault());
     if (c.date) { // a real date input over the item, so iPhone opens its date picker
       const inp = document.createElement('input'); inp.type = 'date'; inp.className = 'cdate';
@@ -873,7 +901,8 @@ async function api(path, opt) {
   if (!r.ok) throw new Error('http ' + r.status + ' ' + (await r.text()).slice(0, 200));
   return r.json();
 }
-function toRow(it) { return COLS.map(c => it[c] == null ? '' : String(it[c])); }
+// An item kept by a version before colours has no color at all: null leaves the cell in the sheet as it is.
+function toRow(it) { return COLS.map(c => it[c] == null ? (c === 'color' ? null : '') : String(it[c])); }
 function fromRow(r) { const o = {}; COLS.forEach((c, i) => o[c] = r[i] == null ? '' : String(r[i])); return o; }
 async function pull() {
   const j = await api('/values/' + encodeURIComponent(CONF.sheet + '!A2:' + LASTCOL), { method: 'GET' });
@@ -889,6 +918,7 @@ async function pull() {
     }
     rowOf[it.id] = i + 2;
     const loc = items.get(it.id);
+    if (loc && loc.color == null) loc.color = it.color; // kept by a version before colours
     if (dirty.has(it.id)) return;                      // local change not sent yet wins
     if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
   });
