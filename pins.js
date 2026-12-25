@@ -7,7 +7,7 @@ const Pins = (() => {
   const $ = s => document.querySelector(s); // this file is read before app.js
   const HOLD_MS = 400, SLOP = 8, EDGE = 44;
   const pins = new Map();             // itemId -> { itemId, order, updatedAt, deletedAt }
-  let dirty = new Set(), editing = false, overlayOpen = false, press = null, drag = null, redraw = false, raf = 0, skipClick = false, dragDone = [];
+  let dirty = new Set(), editing = false, overlayOpen = false, press = null, drag = null, redraw = false, raf = 0, skipClick = false, missed = false;
   const wide = matchMedia('(min-width:900px) and (pointer:fine)');
   const side = $('#side'), list = $('#sideList'), shade = $('#sideShade'), btn = $('#btnSide'), btnEdit = $('#sideEdit');
 
@@ -25,7 +25,7 @@ const Pins = (() => {
     dirty.add(itemId); persist(); scheduleSync();
   }
   function add(id) { // the fraction keeps two devices that pin at the same time from using the same number
-    const last = sorted().at(-1); put(id, { order: String((last ? num(last.order) + 1 : 1) + Math.floor(Math.random() * 1000) / 2000), deletedAt: '' });
+    const last = sorted().at(-1); put(id, { order: String((last ? num(last.order) + 1 : 1) + Math.floor(Math.random() * 1e6) / 2e6), deletedAt: '' });
   }
   function remove(id) {
     if (!has(id)) return;
@@ -58,6 +58,8 @@ const Pins = (() => {
   const fromRow = r => ({ itemId: String(r[0] || ''), order: String(r[1] || ''), updatedAt: String(r[2] || ''), deletedAt: String(r[3] || '') });
   const toRow = p => [p.itemId, p.order, p.updatedAt, p.deletedAt];
   const key = p => p.updatedAt + ' ' + p.deletedAt + ' ' + p.order; // same time on two devices: every device picks the same one
+  // Never wait for the finger here: the notes share this sync, and the end of a touch is not always reported.
+  // While an item is held, the list on the screen must stay true, so what was read is left out and read again later.
   async function sync() {
     const j = await api('/values/' + encodeURIComponent('Pins!A2:D'), { method: 'GET' });
     const remote = new Map();
@@ -65,13 +67,15 @@ const Pins = (() => {
       const p = fromRow(r), prior = remote.get(p.itemId);
       if (p.itemId && (!prior || key(p) > key(prior))) remote.set(p.itemId, p);
     }
-    if (drag) await new Promise(done => dragDone.push(done)); // the order on the screen stays true until the item is put down
-    for (const [id, p] of remote) {
-      const local = pins.get(id);
-      if (local && key(local) > key(p)) { dirty.add(id); continue; }
-      pins.set(id, p); dirty.delete(id);
+    if (drag || press) missed = true;
+    else {
+      for (const [id, p] of remote) {
+        const local = pins.get(id);
+        if (local && key(local) > key(p)) { dirty.add(id); continue; }
+        pins.set(id, p); dirty.delete(id);
+      }
+      persist(); draw(); // at once, so the list never shows an older order than the one kept here
     }
-    persist();
     const sent = new Map([...dirty].filter(id => pins.has(id)).map(id => [id, pins.get(id)]));
     if (sent.size) await api('/values/' + encodeURIComponent('Pins!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: [...sent.values()].map(toRow) }) });
     for (const [id, p] of sent) if (pins.get(id) === p) dirty.delete(id); // not changed again meanwhile
@@ -138,9 +142,12 @@ const Pins = (() => {
   function changed() { if (!raf && !side.hidden) raf = requestAnimationFrame(() => { raf = 0; draw(); }); } // a row was edited
 
   // ---------- reorder by holding an item (touch) or dragging it (mouse) ----------
+  function catchUp() { // read what was left out while an item was held; after the click, which may open the item
+    if (missed) setTimeout(() => { if (missed && !drag && !press) { missed = false; window.sync(); } }, 400);
+  }
   function cancelPress() {
     if (!press) return;
-    clearTimeout(press.timer); press = null;
+    clearTimeout(press.timer); press = null; catchUp();
     if (redraw) setTimeout(() => { if (redraw && !press && !drag) { redraw = false; draw(); } }, 350); // after the click
   }
   function lift() {
@@ -169,8 +176,13 @@ const Pins = (() => {
       const ids = [...list.children].map(x => x.dataset.pin).filter(has), i = ids.indexOf(d.id);
       if (i >= 0 && ids.join() !== shown().map(p => p.itemId).join()) place(d.id, ids[i - 1], ids[i + 1]);
     }
-    draw(); dragDone.splice(0).forEach(done => done());
+    draw(); catchUp();
   }
+  function letGo() { cancelPress(); drop(false); } // the end was not reported: put the item back where it was
+  document.addEventListener('pointerdown', e => { if (e.isPrimary) letGo(); }, true); // a new touch: the old one is over
+  window.addEventListener('blur', letGo);
+  window.addEventListener('pagehide', letGo);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
   list.addEventListener('pointerdown', e => {
     skipClick = false;
     const li = e.target.closest('li'); if (!li || !e.target.closest('.go') || e.button || !e.isPrimary || drag) return;
@@ -179,6 +191,7 @@ const Pins = (() => {
     if (!press.mouse) press.timer = setTimeout(lift, HOLD_MS);
   });
   document.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' && !(e.buttons & 1) && (drag || press)?.pointerId === e.pointerId) { letGo(); return; } // released elsewhere
     if (drag && e.pointerId === drag.pointerId) { drag.y = e.clientY; return; }
     if (!press || e.pointerId !== press.pointerId || Math.hypot(e.clientX - press.x, e.clientY - press.y) < SLOP) return;
     if (press.mouse) { lift(); if (drag) drag.y = e.clientY; } else cancelPress(); // a moving finger is a scroll
