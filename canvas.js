@@ -19,7 +19,7 @@ const CanvasStage = (() => {
     getViews()[id] = {...old, mode: next};
     lsSet('in.view', getViews());
   }
-  function busy() { return pointers.size > 0 || !!safari; }
+  function busy() { return pointers.size > 0 || !!safari || CardSheet.busy(); }
   function requestRender() { if (busy()) deferred = true; else render(); }
   function releaseRender() { if (!busy() && deferred) { deferred = false; render(); } }
   function apply() {
@@ -63,7 +63,7 @@ const CanvasStage = (() => {
   function cardFor(it) {
     const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
     c.setAttribute('role', 'button'); c.tabIndex = 0;
-    c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = encodeURIComponent(it.id); } });
+    c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CardSheet.open(mapId, c); } });
     showColor(c, it);
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
@@ -220,7 +220,10 @@ const CanvasStage = (() => {
           putPlacement({...d.current,updatedAt:new Date(at).toISOString()});
           stackCards();
         }
-        else if (d.card && !d.moved) { remember(); deferred = false; location.hash = encodeURIComponent(d.card.dataset.id); return; }
+        else if (!d.moved) {
+          if (d.card) CardSheet.open(mapId, d.card);
+          else CardSheet.close();
+        }
       }
     }
     remember(); releaseRender();
@@ -242,5 +245,13 @@ const CanvasStage = (() => {
     viewport.addEventListener('gestureend',e=>{ e.preventDefault(); safari=null; remember(); releaseRender(); },{passive:false});
     window.addEventListener('resize',layoutViewport); window.visualViewport?.addEventListener('resize',layoutViewport);
   }
-  return {mode,controls,draw,hide,busy,requestRender};
+  function reveal(card, bottom) {
+    const r = card.getBoundingClientRect(), v = viewport.getBoundingClientRect();
+    // For oversized cards keep the beginning readable.
+    const shift = (start, end, low, high) => Math.max(low - start, Math.min(0, high - end));
+    view.x += shift(r.left, r.right, v.left + 8, v.right - 8);
+    view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
+    apply(); remember();
+  }
+  return {mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
 })();
