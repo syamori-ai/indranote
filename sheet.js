@@ -30,7 +30,8 @@ const CardSheet = (() => {
       } else part(row, 'tog');
       part(row, sub.length ? 'dot kids' : 'dot', '•');
       const box = part(row, 'box'), mark = part(row, 'mk');
-      paint(part(row, 't', '', 'div'), it.title, false);
+      paint(part(row, 't', '', 'div'), it.title, {refs:false});
+      showResource(row, it);
       displayMarkers(it, row, box, mark, part(row, 'due'), part(row, 'el'));
       if (sub.length && !closed) appendRows(part(container, 'ch', '', 'div'), sub);
     }
@@ -45,7 +46,8 @@ const CardSheet = (() => {
   }
   function refresh() {
     const scroll = body.scrollTop;
-    paint(title, id ? items.get(id).title.trim() || '（無題）' : 'ホーム', false);
+    paint(title, id ? items.get(id).title.trim() || '（無題）' : 'ホーム', {refs:false, urls:false});
+    showResource(band, id && items.get(id));
     full.replaceChildren(...Array.from(title.childNodes, n => n.cloneNode(true)));
     rows.replaceChildren();
     appendRows(rows, children(id));
@@ -263,7 +265,14 @@ const SideEditor = (() => {
     if (!current) return;
     const it = items.get(current.id);
     const title = $('#panelTitle'), crumbs = $('#panelPath');
-    title.replaceChildren(it && !dateOf(it) ? node(it, true) : it?.title || 'ホーム');
+    if (it && dateOf(it)) {
+      const row = document.createElement('div'); row.className = 'row';
+      const text = document.createElement('div'); text.className = 't';
+      paint(text, it.title);
+      row.append(text);
+      showResource(row, it);
+      title.replaceChildren(row);
+    } else title.replaceChildren(it ? node(it, true) : 'ホーム');
     crumbs.replaceChildren();
     for (const ancestor of panelPathFor(current.map, current.id)) {
       if (crumbs.childNodes.length) crumbs.append(' › ');
