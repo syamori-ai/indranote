@@ -467,6 +467,7 @@ function node(it, heading = false) {
   t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
+  t.addEventListener('mousedown', e => editPainted(t, e));
   t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); });
   t.addEventListener('blur', e => {
     const menu = cmd;
@@ -482,7 +483,7 @@ function node(it, heading = false) {
         if (active !== elOf(it.id) && !active?.closest('#tb, #picker')) finishHomeEdit(it.id);
       }, 0);
     } else flushText(it.id);
-    const cur = editableItem(it.id); if (cur) paint(t, cur.title);
+    const cur = editableItem(it.id); if (cur) { paint(t, cur.title); showResource(row, cur); }
   });
   t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && !a?.matches('.t, .cdate, #dueIn')) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
@@ -491,6 +492,7 @@ function node(it, heading = false) {
     e.preventDefault(); toast(imageNotice);
   });
   row.append(tog, dot, box, mk, t, due, time);
+  showResource(row, it);
   wrap.appendChild(row);
   if (!heading && k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of kids(it.id)) ch.appendChild(node(c)); wrap.appendChild(ch); }
   return wrap;
@@ -502,7 +504,7 @@ document.addEventListener('pointerdown', () => { homePress = !!homeEditId; }, tr
 for (const event of ['pointerup', 'pointercancel']) document.addEventListener(event, () => { homePress = false; }, true);
 document.addEventListener('click', e => {
   const id = homeEditId;
-  if (!id || e.target.closest('#tb, #picker') || elOf(id)?.contains(e.target)) return;
+  if (!id || e.target.closest('#tb, #picker, .resource, .web') || elOf(id)?.contains(e.target)) return;
   setTimeout(() => {
     if (homeEditId !== id || hashRoot() !== root) return;
     const t = elOf(id);
@@ -515,7 +517,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.lnk, .emb, .box, .mk, #tasks button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.resource, .web, .lnk, .emb, .box, .mk, #tasks button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -535,18 +537,116 @@ function onOutlineClick(target, action) {
     if (!moved) action();
   };
 }
-function paint(t, text, interactive = true) {
-  if (!REF.test(text)) { t.textContent = text; delete t.dataset.painted; return; }
-  REF.lastIndex = 0; t.textContent = ''; let last = 0, m;
-  while ((m = REF.exec(text))) {
-    if (m.index > last) t.append(text.slice(last, m.index));
-    const id = m[1] || m[2], ref = items.get(id), sp = document.createElement('span');
-    sp.className = m[1] ? 'lnk' : 'emb'; sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
-    if (interactive) onOutlineClick(sp, () => { if (alive(items.get(id))) SideEditor.visit(id); });
-    t.appendChild(sp); last = m.index + m[0].length;
+function isWebUrl(value) {
+  if (!/^https?:\/\/[^/?#\s]/i.test(value) || /[\s\\<>"\x00-\x1f]/.test(value)) return false;
+  try { return !!new URL(value).hostname; } catch { return false; }
+}
+
+// Parse references first so a neighbouring URL cannot swallow their delimiters.
+function* titleParts(text) {
+  let start = 0;
+  for (const ref of text.matchAll(REF)) {
+    yield* webParts(text.slice(start, ref.index));
+    yield {raw:ref[0], id:ref[1] || ref[2], kind:ref[1] ? 'lnk' : 'emb'};
+    start = ref.index + ref[0].length;
   }
-  if (last < text.length) t.append(text.slice(last));
-  t.dataset.painted = '1';
+  yield* webParts(text.slice(start));
+}
+function* webParts(text) {
+  let start = 0;
+  const pattern = /https?:\/\/[!#$%&'()*+,/:;=?@A-Z0-9_.~\[\]-]+/gi;
+  let m;
+  while ((m = pattern.exec(text))) {
+    let balance = 0, end = 0;
+    for (const c of m[0]) {
+      if (c === '(') balance++;
+      if (c === ')' && --balance < 0) break;
+      if (c === ',' && /^https?:\/\//i.test(m[0].slice(end + 1))) break;
+      end++;
+    }
+    pattern.lastIndex = m.index + end;
+    const raw = m[0].slice(0, end).replace(/[.,]+$/, '');
+    if (!isWebUrl(raw)) continue;
+    if (m.index > start) yield {raw:text.slice(start, m.index)};
+    yield {raw, kind:'web'};
+    start = m.index + raw.length;
+  }
+  if (start < text.length) yield {raw:text.slice(start)};
+}
+function webLabel(url) {
+  const label = url.replace(/^https:\/\//i, '').replace(/^(http:\/\/)?www\./i, '$1');
+  if (label.length <= 30) return label;
+  const slash = label.lastIndexOf('/', 28);
+  return label.slice(0, slash < 7 ? 29 : slash + 1) + '…';
+}
+function bindWebLink(el, url) {
+  const open = () => {
+    if (!isWebUrl(url)) return;
+    for (const id of Object.keys(textTimers)) act(() => flushText(id));
+    window.open(url, '_blank', 'noopener');
+  };
+  onOutlineClick(el, open);
+  if (el.tagName === 'SPAN') {
+    el.setAttribute('role', 'link');
+    el.tabIndex = 0;
+    el.onkeydown = e => {
+      e.stopPropagation(); // The parent editor handles Tab and Backspace as row commands.
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) open(); }
+    };
+  }
+}
+function showResource(row, it) {
+  row.querySelector('.resource')?.remove();
+  const url = it?.contextUrl?.trim();
+  if (!url || !isWebUrl(url) || /[,;|、，；]https?:\/\//i.test(url)) return;
+  const key = url.replace(/\/$/, '');
+  for (const part of titleParts(it.title)) {
+    if (part.kind === 'web' && part.raw.replace(/\/$/, '') === key) return;
+  }
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'resource'; button.textContent = '↗';
+  button.setAttribute('aria-label', '資料を開く');
+  bindWebLink(button, url);
+  row.append(button);
+}
+function paint(t, text, {refs = true, urls = true} = {}) {
+  delete t.dataset.painted;
+  if (!/https?:\/\//i.test(text) && !text.match(REF)) { t.textContent = text; return; }
+  t.textContent = '';
+  for (const {raw, id, kind} of titleParts(text)) {
+    if (!kind) { t.append(raw); continue; }
+    const sp = document.createElement('span');
+    sp.className = kind;
+    sp.dataset.rawLength = raw.length;
+    if (kind === 'web') {
+      sp.textContent = webLabel(raw);
+      if (urls) bindWebLink(sp, raw);
+    } else {
+      const ref = items.get(id);
+      sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
+      if (refs) onOutlineClick(sp, () => { if (alive(items.get(id))) SideEditor.visit(id); });
+    }
+    t.appendChild(sp);
+    t.dataset.painted = '1';
+  }
+}
+// Measure before focus replaces the shortened labels with the original text.
+function editPainted(t, e) {
+  if (!t.dataset.painted || e.button !== 0 || e.target !== t) return;
+  const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+  const range = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
+  const node = pos?.offsetNode || range?.startContainer, offset = pos?.offset ?? range?.startOffset;
+  if (!node || !t.contains(node)) return;
+  let at = 0;
+  for (const child of t.childNodes) {
+    const length = Number(child.dataset?.rawLength) || child.textContent.length;
+    if (child === node) { at += offset; break; }
+    if (child.contains(node)) { if (offset) at += length; break; }
+    if (node === t && child === t.childNodes[offset]) break;
+    at += length;
+  }
+  e.preventDefault();
+  focusItem(t.dataset.id, at);
 }
 function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; const r = sel.getRangeAt(0); const pre = r.cloneRange(); pre.selectNodeContents(t); pre.setEnd(r.startContainer, r.startOffset); return pre.toString().length; }
 // Correct the caret after focus or keyboard resizing, without fighting manual scrolling.
