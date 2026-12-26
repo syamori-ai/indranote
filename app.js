@@ -23,7 +23,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 let toastTimer = 0;
 function toast(msg, actLabel, act) {
   const t = $('#toast'); t.textContent = msg;
-  if (actLabel) { const b = document.createElement('button'); b.textContent = actLabel; b.style.cssText = 'margin-left:10px;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 8px'; b.onpointerdown = e => { e.preventDefault(); t.style.display = 'none'; act(); }; t.appendChild(b); }
+  if (actLabel) { const b = document.createElement('button'); b.textContent = actLabel; b.style.cssText = 'margin-left:10px;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 8px'; onOutlineClick(b, () => { t.style.display = 'none'; act(); }); t.appendChild(b); }
   t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 5000);
 }
 
@@ -150,6 +150,7 @@ function save(it) {
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
   if (refreshDayControls) updateViewBar(false, false);
   Pins.changed();
+  Tasks.changed();
   if (SideEditor.active()) CanvasStage.scheduleCards();
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
@@ -196,8 +197,11 @@ function elapsed(it) {
   if (s < 60) return s + 's'; const m = Math.round(s / 60); if (m < 60) return m + 'm';
   const h = Math.floor(m / 60); if (h < 24) return h + 'h' + (m % 60 ? (m % 60) + 'm' : ''); return Math.floor(h / 24) + 'd';
 }
-// same rules as the GAS ItemLedger (itemRules_)
-function applyRules(it) {
+// Keep existing events as events. Only a new due date promotes a note to LATER.
+function setDue(it, value) {
+  const scheduled = it.due && !it.status;
+  it.due = value;
+  if (scheduled) return;
   if (it.due && !it.status) { it.status = '次の一手'; if (!it.check) it.check = '未'; }
   if (!it.status) { it.due = ''; it.review = ''; }
   if (it.status !== '再検討') it.review = '';
@@ -241,11 +245,11 @@ function alignDayRoot() { // only when the row itself is missing: a second row o
 const dayInput = $('#dayInput');
 const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
 function updateViewBar(virtual, canvasMode) {
-  CanvasStage.controls(root, canvasMode, virtual);
+  CanvasStage.controls(root === Tasks.page ? '' : root, canvasMode, virtual);
   const signedOut = !$('#login').hidden;
   back.hidden = dayToday.hidden = signedOut;
   back.disabled = !root && !trail.length;
-  $('#viewBar').hidden = signedOut || !root;
+  $('#viewBar').hidden = signedOut || !root || root === Tasks.page;
   const day = dateFromId(root) || dateOf(items.get(root));
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
@@ -281,7 +285,21 @@ const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 const outlineFrame = $('#outlineFrame');
 let renderedRoot, renderedOutline, restoringFocus = false;
+let taskScroll = 0;
+if (root === Tasks.page) {
+  try { taskScroll = Number(sessionStorage.getItem('in.taskScroll')) || 0; } catch (_) {}
+}
+outlineFrame.addEventListener('scroll', () => {
+  if (renderedRoot === Tasks.page) taskScroll = outlineFrame.scrollTop;
+});
+window.addEventListener('pagehide', () => {
+  if (root === Tasks.page) {
+    try { sessionStorage.setItem('in.taskScroll', outlineFrame.scrollTop); } catch (_) {}
+  }
+});
 function render(keepHomeCaret = true) {
+  if (Tasks.picking()) Tasks.closeCalendar();
+  const fullTasks = root === Tasks.page;
   const previousTop = outlineFrame.scrollTop;
   const active = document.activeElement;
   if (keepHomeCaret && !SideEditor.target() && focusId && active === elOf(focusId)) focusOff = caret(active);
@@ -289,8 +307,8 @@ function render(keepHomeCaret = true) {
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
   const virtualDay = !alive(items.get(root)) && dateFromId(root);
-  if (root && !virtualDay && !alive(items.get(root))) root = '';
-  const canvasMode = !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
+  if (!fullTasks && root && !virtualDay && !alive(items.get(root))) root = '';
+  const canvasMode = !fullTasks && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
   SideEditor.prepare(canvasMode ? root : null);
   const panel = SideEditor.active(), parent = SideEditor.target();
   const list = $('#list');
@@ -300,10 +318,10 @@ function render(keepHomeCaret = true) {
   if (panel) $('#panelTitle').replaceChildren();
   clearingList = false;
   updateViewBar(!!virtualDay, canvasMode);
-  list.style.display = canvasMode && !panel ? 'none' : '';
+  list.style.display = fullTasks || canvasMode && !panel ? 'none' : '';
   if ((canvasMode && !panel) || draft?.parent !== parent) draft = null;
   if (!canvasMode) CanvasStage.hide();
-  if (!canvasMode || panel) {
+  if (!fullTasks && (!canvasMode || panel)) {
     const day = today();
     const rows = virtualDay ? [] : kids(parent);
     const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
@@ -320,19 +338,22 @@ function render(keepHomeCaret = true) {
   }
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
-  if (root) {
+  if (root && !fullTasks) {
     const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
     const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
     for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
   }
-  $('#title').textContent = virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
+  $('#title').textContent = fullTasks ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   SideEditor.draw();
   if ((!canvasMode || panel) && focusId && !pickerOpen && document.activeElement !== dayInput) {
     restoringFocus = true;
     try { focusItem(focusId, focusOff); } finally { restoringFocus = false; }
   }
+  Tasks.draw();
   outlineFrame.scrollTop = SideEditor.scroll(renderedRoot === root && renderedOutline === parent ? previousTop : 0);
+  if (fullTasks && renderedRoot !== root) outlineFrame.scrollTop = taskScroll;
+  Tasks.reveal();
   renderedOutline = parent;
   renderedRoot = root;
   Pins.draw();
@@ -463,7 +484,7 @@ function node(it, heading = false) {
     } else flushText(it.id);
     const cur = editableItem(it.id); if (cur) paint(t, cur.title);
   });
-  t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && (!a || !(a.classList.contains('t') || a.id === 'dueIn'))) showTb(false); }, 150));
+  t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && !a?.matches('.t, .cdate, #dueIn')) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
   t.addEventListener('drop', e => {
     if (!hasImage(e.dataTransfer)) return;
@@ -494,7 +515,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.lnk, .emb, .box, .mk');
+  const target = e.target.closest?.('.lnk, .emb, .box, .mk, #tasks button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -623,6 +644,7 @@ function onText(id, t) { // text edits: no re-render (keeps Japanese input intac
   const it = editableItem(id);
   if (!SideEditor.target() && it && futureHomeDate({ ...it, title: editorTitle(t) })) homeEditId = id;
   clearTimeout(textTimers[id]);
+  if (!$('#tasks').hidden) Tasks.changed();
   textTimers[id] = setTimeout(() => { delete textTimers[id]; act(() => flushText(id, t)); }, 400);
 }
 function flushText(id, t = elOf(id)) {
@@ -805,7 +827,7 @@ dueInput.addEventListener('change', () => {
   const it = editableItem(dueInput.dataset.id); if (!it) return; const v = dueInput.value;
   if (!v && isDraft(it.id)) return;
   if (v && !/^(19|20|21)\d\d-\d\d-\d\d$/.test(v)) { toast('日付の形が正しくありません'); return; }
-  act(() => { flushText(it.id); touch(it); it.due = v; applyRules(it); save(it); });
+  act(() => { flushText(it.id); touch(it); setDue(it, v); save(it); });
   render(); toast(v ? '期日 ' + v.slice(5).replace('-', '/') + ' にしました' : '期日を消しました');
 });
 let pickerOpen = false, pickKind = '', pickFor = null, pickOff = 0;
@@ -846,10 +868,10 @@ const CMDS = [
   { g: '状態', label: '再検討', keys: 'waiting さいけんとう 再検討 まち', run: it => setReview(it) },
   { g: '状態', label: '中止', keys: 'canceled cancel ちゅうし 中止', run: it => setCancel(it) },
   { g: '状態', label: '状態を外す', keys: 'none はずす 外す けす メモ', run: it => setNone(it) },
-  { g: '期日', label: '今日', keys: 'today きょう 今日', run: it => { it.due = today(); applyRules(it); } },
-  { g: '期日', label: '明日', keys: 'tomorrow あした あす 明日', run: it => { const d = new Date(Date.now() + 864e5); it.due = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); applyRules(it); } },
+  { g: '期日', label: '今日', keys: 'today きょう 今日', run: it => { setDue(it, today()); } },
+  { g: '期日', label: '明日', keys: 'tomorrow あした あす 明日', run: it => { const d = new Date(); d.setDate(d.getDate()+1); setDue(it, d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0')); } },
   { g: '期日', label: '日付を選ぶ', keys: 'date picker ひづけ 日付 えらぶ きじつ 期日', date: true },
-  { g: '期日', label: '期日を消す', keys: 'clear けす 消す きじつ 期日', run: it => { it.due = ''; applyRules(it); } },
+  { g: '期日', label: '期日を消す', keys: 'clear けす 消す きじつ 期日', run: it => { setDue(it, ''); } },
   { g: 'リンク', label: '［ ］ リンク', keys: 'page reference link りんく リンク', pick: 'lnk' },
   { g: 'リンク', label: '（ ） 参照', keys: 'block reference さんしょう 参照', pick: 'emb' },
   { g: 'サイドバー', get label() { return cmd && Pins.has(cmd.id) ? 'ピン留めを外す' : 'ピン留め'; }, keys: 'pin ぴん ぴんどめ ピン ピンどめ ピン留め はずす 外す', pin: true },
@@ -891,7 +913,7 @@ function fillCmd(q) {
       const inp = document.createElement('input'); inp.type = 'date'; inp.className = 'cdate';
       inp.addEventListener('focus', () => { const id = cmd && cmd.id; if (id && !inp.dataset.id) { stripSlash(); inp.dataset.id = id; inp.value = editableItem(id).due || ''; } });
       inp.addEventListener('blur', () => setTimeout(() => { closeCmd(); render(); }, 300));
-      inp.addEventListener('change', () => { const it = editableItem(inp.dataset.id); if (!it || !inp.value) return; act(() => { touch(it); it.due = inp.value; applyRules(it); save(it); }); });
+      inp.addEventListener('change', () => { const it = editableItem(inp.dataset.id); if (!it || !inp.value) return; act(() => { touch(it); setDue(it, inp.value); save(it); }); });
       d.appendChild(inp);
     } else d.addEventListener('click', () => runCmd(c));
     box.appendChild(d);
@@ -1107,20 +1129,26 @@ async function syncPlacements() {
   persistPlacements();
 }
 const unsent = () => dirty.size + plDirty.size + Pins.unsent();
+function selectingDue() {
+  return Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
+}
 async function sync() {
   if (!token) return;
   if (syncing) { syncAgain=true; return; }
   syncing = true; setSync('同期中…');
   let failed = null;
   try {
-    try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren()) CanvasStage.requestRender(); await push(); await pull(); }
+    try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren() && !selectingDue()) CanvasStage.requestRender(); await push(); await pull(); }
     catch (e) { failed=e; if (e.message !== 'auth') console.warn(e); }
     try { if (!CanvasStage.busy()) await syncPlacements(); }
     catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     try { await Pins.sync(); }
     catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');
-    CanvasStage.requestRender();
+    if (!selectingDue()) {
+      CanvasStage.requestRender();
+      if (document.activeElement?.matches('#list .t')) Tasks.draw();
+    }
     Pins.draw();
   } finally { syncing = false; if (syncAgain) { syncAgain=false; clearTimeout(syncTimer); syncTimer=setTimeout(sync,1500); } }
 }

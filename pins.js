@@ -12,7 +12,11 @@ const Pins = (() => {
   const side = $('#side'), list = $('#sideList'), shade = $('#sideShade'), btn = $('#btnSide'), btnEdit = $('#sideEdit');
 
   // ---------- data ----------
-  function load() { for (const p of lsGet('in.pins', [])) pins.set(p.itemId, p); dirty = new Set(lsGet('in.pinDirty', [])); }
+  function load() {
+    onOutlineClick($('#sideTasks'), () => { if (!wide.matches) setOpen(false); Tasks.open(); });
+    for (const p of lsGet('in.pins', [])) pins.set(p.itemId, p);
+    dirty = new Set(lsGet('in.pinDirty', []));
+  }
   function persist() { lsSet('in.pins', [...pins.values()]); lsSet('in.pinDirty', [...dirty]); }
   const active = p => !!p && !p.deletedAt;
   const has = id => active(pins.get(id));
@@ -215,5 +219,5 @@ const Pins = (() => {
   btnEdit.onclick = () => { editing = !editing; draw(); };
   wide.addEventListener('change', () => { overlayOpen = false; draw(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && overlayOpen && !wide.matches) { setOpen(false); btn.focus(); } });
-  return { load, has, toggle, sync, draw, changed, unsent: () => dirty.size };
+  return { plain, load, has, toggle, sync, draw, changed, unsent: () => dirty.size };
 })();
