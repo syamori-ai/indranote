@@ -219,6 +219,7 @@ let root = hashRoot();
 let trail = history.state?.indranoteTrail ?? [];
 const back = $('#btnBack');
 back.onclick = () => {
+  if (history.state?.searchVisit) return history.back();
   SideEditor.finish();
   homeEditId = focusId = null;
   replaceRoot(trail.length ? trail.at(-1) : items.get(root)?.parent || '', trail.slice(0, -1));
@@ -384,7 +385,7 @@ function renderAfterHomeAction(ids, keepHomeCaret = false) {
   if (hiddenId) announceHiddenDay(hiddenId, date);
 }
 function finishHomeEdit(id) {
-  if (!id || homeEditId !== id || pickerOpen || hashRoot() !== root) return;
+  if (Search.isOpen() || !id || homeEditId !== id || pickerOpen || hashRoot() !== root) return;
   homeEditId = null;
   const date = !SideEditor.target() && futureHomeDate(editableItem(id));
   const t = date && elOf(id);
@@ -517,7 +518,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.resource, .web, .lnk, .emb, .box, .mk, #tasks button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -1104,6 +1105,7 @@ window.addEventListener('hashchange', () => {
   SideEditor.finish();
   const next = hashRoot();
   // Browser back/forward restores the trail saved on that entry.
+  Search.restoreView();
   replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
   focusId = null; render();
 });
@@ -1250,6 +1252,7 @@ async function sync() {
       if (document.activeElement?.matches('#list .t')) Tasks.draw();
     }
     Pins.draw();
+    Search.refresh();
   } finally { syncing = false; if (syncAgain) { syncAgain=false; clearTimeout(syncTimer); syncTimer=setTimeout(sync,1500); } }
 }
 function scheduleSync() { setSync(token ? '未送信 ' + unsent() : (unsent() ? '端末内に保存（' + unsent() + '）' : '')); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
@@ -1289,6 +1292,7 @@ setInterval(() => { for (const r of document.querySelectorAll('.row')) { const i
 
 // ---------- start ----------
 Pins.load();
+Search.init();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if ((!root && !history.state?.indranoteTrail) || (standalone && navigationType !== 'reload') ||
