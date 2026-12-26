@@ -121,6 +121,13 @@ function act(fn) { // one user action = one undo step
   pending = new Map();
   try { fn(); } finally { if (pending.size) { undoStack.push(pending); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; } pending = null; }
 }
+function createOrRestoreDay(day) {
+  const row = items.get(dayId(day)) || blank(dayId(day));
+  touch(row);
+  restoreDayRow(row, day);
+  save(row);
+  return row;
+}
 function save(it) {
   let refreshDayControls = false;
   if (draft === it) {
@@ -128,18 +135,12 @@ function save(it) {
     const parent = it.parent;
     const day = !alive(items.get(parent)) && (dateFromId(parent) || dateOf(items.get(parent)));
     if (day) {
-      let dateRow = findDay(day);
-      const created = !dateRow;
-      if (created) {
-        dateRow = items.get(dayId(day)) || blank(dayId(day));
-        touch(dateRow);
-        restoreDayRow(dateRow, day);
-        save(dateRow);
-      }
+      const existing = findDay(day);
+      const dateRow = existing || createOrRestoreDay(day);
       it.parent = dateRow.id;
       if (root === parent) {
         if (root !== dateRow.id) replaceRoot(dateRow.id);
-        refreshDayControls = created || root !== parent;
+        refreshDayControls = !existing || root !== parent;
       }
     }
     const last = kids(it.parent).at(-1);
@@ -1293,6 +1294,7 @@ setInterval(() => { for (const r of document.querySelectorAll('.row')) { const i
 // ---------- start ----------
 Pins.load();
 Search.init();
+Memo.init();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if ((!root && !history.state?.indranoteTrail) || (standalone && navigationType !== 'reload') ||
