@@ -146,12 +146,21 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 .sheet-row button.tog{background:none;border:0;padding:0}
 #cardSheet :is(.dot,.box,.mk,.lnk,.emb){cursor:default}
 @media(min-width:900px) and (pointer:fine){
-  body.reading{--panel:clamp(360px,32vw,420px)}
-  body.reading #canvas{right:var(--panel)}
-  #cardSheet{left:auto;width:var(--panel);border-radius:0;border-left:1px solid var(--line);box-shadow:none;z-index:4}
-  #sheetBand{padding-top:5px;cursor:default}
-  #sheetBand::before{display:none}
-  #sheetClose{display:block;color:var(--sub)}
+  body.edit-side{--panel:clamp(320px,var(--preferred,420px),calc(100vw - var(--side) - 360px))}
+  body.edit-side.side-dock{--side:min(248px,calc(100vw - 680px))}
+  .edit-side #canvas{right:var(--panel)}
+  .edit-side #picker{left:auto;width:var(--panel)}
+  #sideEditor:not([hidden]){position:fixed;right:0;bottom:0;width:var(--panel);display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);z-index:4}
+  #divider{position:absolute;left:-6px;top:0;bottom:0;width:12px;cursor:ew-resize;touch-action:none;z-index:21}
+  #divider:is(:hover,:focus-visible)::after{content:"";display:block;margin:auto;width:2px;height:100%;background:var(--acc)}
+  #panelNav{display:flex;align-items:center;padding:0 6px;gap:4px}
+  #panelNav button{flex:none;border:none;background:none;color:var(--acc);height:40px;min-width:36px;font-size:20px;cursor:pointer}
+  #panelPath{flex:1;white-space:nowrap;overflow-x:auto;color:var(--sub);font-size:14px;scrollbar-width:none}
+  #panelPath button{padding:0;font:inherit;color:var(--acc)}
+  #panelTitle{padding:0 12px 8px;border-bottom:1px solid var(--line);font-weight:600;max-height:25vh;overflow:auto;flex:none;overflow-wrap:anywhere}
+  #panelTitle :is(.tog,.dot){display:none}
+  #panelTitle .t:empty:not(:focus)::before{content:"（無題）";color:var(--sub)}
+  .editing-title :is([data-a="in"],[data-a="out"],[data-a="up"],[data-a="down"],[data-a="del"]){display:none}
 }
 
 /* Sidebar with pinned rows: over the page on a phone, beside it on a computer. */
@@ -200,6 +209,16 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 </div>
 <div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。アウトラインで行を書くと、ここに出ます</div></div>
+<section id="sideEditor" hidden aria-label="アウトライン">
+  <div id="divider" role="separator" tabindex="0" aria-label="パネルの幅" aria-orientation="vertical" aria-valuemin="320"></div>
+  <div id="panelNav">
+    <button id="panelBack" aria-label="パネル内で戻る">←</button>
+    <div id="panelPath"></div>
+    <button id="panelEnter" aria-label="中に入る" title="中に入る">↗</button>
+    <button id="panelClose" aria-label="閉じる">×</button>
+  </div>
+  <div id="panelTitle"></div>
+</section>
 <section id="cardSheet" hidden aria-labelledby="sheetTitle">
   <div id="sheetBand">
     <div id="sheetTitle"></div>
@@ -232,9 +251,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </aside>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=23"></script>
-<script src="pins.js?v=23"></script>
-<script src="sheet.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="canvas.js?v=24"></script>
+<script src="pins.js?v=24"></script>
+<script src="sheet.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

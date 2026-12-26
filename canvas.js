@@ -20,8 +20,16 @@ const CanvasStage = (() => {
     lsSet('in.view', getViews());
   }
   function busy() { return pointers.size > 0 || !!safari || CardSheet.busy(); }
-  function requestRender() { if (busy()) deferred = true; else render(); }
-  function releaseRender() { if (!busy() && deferred) { deferred = false; render(); } }
+  function requestRender() {
+    if (busy()) { deferred = true; return; }
+    // A sync must never tear down an active contenteditable (including IME).
+    const panel = SideEditor.active();
+    const missing = panel && SideEditor.target() && !alive(items.get(SideEditor.target()));
+    if (!missing && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) return;
+    if (panel) focusId = null;
+    render();
+  }
+  function releaseRender() { if (!busy() && deferred) { deferred = false; requestRender(); } }
   function apply() {
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     viewport.style.setProperty('--handle', (44 / view.scale) + 'px');
@@ -64,6 +72,10 @@ const CanvasStage = (() => {
     const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
     c.setAttribute('role', 'button'); c.tabIndex = 0;
     c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CardSheet.open(mapId, c); } });
+    fillCard(c, it, visibleChildren(it.id).length);
+    return c;
+  }
+  function fillCard(c, it, count) {
     showColor(c, it);
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
@@ -72,14 +84,40 @@ const CanvasStage = (() => {
       m.textContent = (s === 'done' ? '☑ ' : s === 'cancel' ? '× ' : '□ ') + label; meta.append(m);
     }
     if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
-    const count = visibleChildren(it.id).length;
     if (count) { const k = document.createElement('span'); k.textContent = '子' + count; meta.append(k); }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
     c._text = titleText(it); c.setAttribute('aria-label', c._text);
     const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
-    c.append(t, meta, h);
-    return c;
+    c.replaceChildren(t, meta, h);
+  }
+  // Patch card contents only. Keep pointer capture, stacking and the viewport intact.
+  function preview(id, title) {
+    const edit = editableItem(id);
+    if (!edit || !mapId) return;
+    for (const card of world.children) {
+      const it = items.get(card.dataset.id);
+      if (it.id !== id && it.id !== edit.parent) continue;
+      let count = visibleChildren(it.id).length;
+      if (it.id === edit.parent && !hasKids(id)) {
+        count += Number(!!title.trim()) - Number(!!edit.title.trim());
+      }
+      fillCard(card, it.id === id ? {...it, title} : it, count);
+      sizeCard(card, getPlacement(mapId, it.id));
+    }
+  }
+  // Structural actions call render synchronously. Coalesce other saves, such as
+  // marker toggles, without touching the editor or interrupting a drag.
+  let cardFrame;
+  function scheduleCards() {
+    if (cardFrame) return;
+    cardFrame = requestAnimationFrame(() => {
+      cardFrame = null;
+      if (!mapId || !SideEditor.active()) return;
+      if (pointers.size) { scheduleCards(); return; }
+      draw(mapId);
+      markCard(mapId, SideEditor.target());
+    });
   }
   function stackCards() {
     // Stable sort keeps outline order for equal timestamps and for automatic placements.
@@ -89,6 +127,7 @@ const CanvasStage = (() => {
     cards.forEach((card, i) => { card.style.zIndex = i + 1; });
   }
   function draw(id) {
+    cancelAnimationFrame(cardFrame); cardFrame = null;
     if (!viewport) {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
     }
@@ -167,6 +206,7 @@ const CanvasStage = (() => {
   function down(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
+    SideEditor.finish();
     const p = point(e); pointers.set(e.pointerId, p);
     try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
     if (pointers.size === 2) {
@@ -253,5 +293,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
     apply(); remember();
   }
-  return {mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
+  return {preview,scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
 })();
