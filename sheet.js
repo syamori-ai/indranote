@@ -294,12 +294,15 @@ const SideEditor = (() => {
   }
   panel.querySelector('#panelClose').onclick = close;
   panel.querySelector('#panelBack').onclick = previous;
-  panel.querySelector('#panelEnter').onclick = () => {
+  function rememberPanel() {
+    if (!current) return;
     const scroll = outlineFrame.scrollTop;
     finish();
     returns.set(current.map, {...current, scroll});
-    const id = current.id;
-    enterOutline(id);
+  }
+  panel.querySelector('#panelEnter').onclick = () => {
+    rememberPanel();
+    enterOutline(current.id);
   };
   function restoreMap(id) {
     if (returns.has(id) || CardSheet.hasReturn(id)) CanvasStage.choose(id, 'canvas');
@@ -360,5 +363,5 @@ const SideEditor = (() => {
       open(root, id);
     }
   });
-  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap};
+  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel};
 })();

@@ -165,14 +165,16 @@ const Tasks = (() => {
     draw();
   }
 
-  function visit(id) {
+  function visit(id, navigate) {
     const it = items.get(id);
     if (!alive(it)) return;
     document.activeElement.blur();
     focusId = null;
     showTb(false);
-    target = id;
-    const parent = it.parent || '';
+    const day = navigate && dateOf(it);
+    target = day ? '' : id;
+    const parent = day ? id : it.parent || '';
+    if (navigate) return navigate(parent);
     if (parent === root) reveal();
     else {
       if (parent) CanvasStage.choose(parent, 'outline');
@@ -241,5 +243,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {page, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
 })();

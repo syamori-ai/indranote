@@ -204,7 +204,7 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #side #sideTasks[aria-current],#taskCalendar button[aria-pressed]{background:#e3ebf4;color:var(--acc)}
 #taskCount{font-size:14px;font-variant-numeric:tabular-nums}
 #tasks{padding:6px 10px 12px;border-bottom:1px solid var(--line)}
-#viewBar[hidden]+#tasks{padding-bottom:60px;border:0}
+#viewBar[hidden]+#tasks{padding-bottom:calc(88px + env(safe-area-inset-bottom));border:0}
 #tasks button,#taskCalendar button{background:none;border:0;color:var(--acc);font:inherit;min-height:40px;cursor:pointer;border-radius:7px;touch-action:pan-y}
 #tasks .taskHead{font-weight:600}
 #tasks h2{font-size:14px;color:#606970;margin:10px 6px 2px}
@@ -225,8 +225,36 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 .monthGrid small{color:var(--sub)}
 .monthGrid [aria-current]{box-shadow:inset 0 0 0 1px var(--acc)}
 #toast button{min-height:40px}
-#toast{width:max-content}
+#toast{width:max-content;bottom:calc(72px + env(safe-area-inset-bottom))}
+body:has(#tb.on) #toast{bottom:calc(var(--tb) + 72px + env(safe-area-inset-bottom))}
 @media(hover:hover){#tasks button:hover,#taskCalendar button:hover{background:#edf2f7}}
+
+/* Search shares the sidebar offset and the keyboard-sized body. */
+#searchButton{position:absolute;z-index:9;left:calc(var(--side) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:white;border:1px solid var(--line);box-shadow:0 2px 10px #142d4426;color:#526475;cursor:pointer}
+#searchButton svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+body:has(#tb.on) #searchButton{bottom:calc(var(--tb) + 14px + env(safe-area-inset-bottom))}
+body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) #searchButton{display:none}
+@media(pointer:coarse){body:has(#tb.on) #searchButton{display:none}}
+#search:not([hidden]){position:absolute;inset:0;z-index:60;background:#15243255;display:flex;justify-content:center;padding:6vh 16px}
+#searchBox{display:flex;flex-direction:column;background:white;width:min(640px,100%);border-radius:14px;overflow:hidden;box-shadow:0 8px 40px #142d4426}
+@media(max-width:680px){
+  #search:not([hidden]){padding:0}
+  #searchBox{border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+}
+#searchBar{display:flex;flex:none;padding:8px;border-bottom:1px solid var(--line)}
+#searchInput{min-width:0;flex:1;background:#f1f4f7;color:inherit;padding:0 12px;border:0;border-radius:9px;font:inherit;font-size:17px}
+#search button{background:none;border:0;min-height:44px;min-width:44px;color:var(--acc);font:inherit;font-size:16px;cursor:pointer}
+#searchResults{overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none;touch-action:pan-y}
+#searchResults h2{margin:10px 16px;color:#657381;font-size:14px}
+#search .hit{display:flex;align-items:flex-start;text-align:left;color:inherit;padding:9px 12px;width:100%;border-bottom:1px solid #eee}
+#search .hit.selected,#search .hit:focus-visible{background:#edf4fc}
+.hitText{flex:1;min-width:0}
+.hitTitle{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.45}
+.hit small{display:block;color:#737c84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hit:is(.done,.cancel) .hitTitle{text-decoration:line-through;color:#888}
+.hit mark{background:#ffedac;color:inherit}
+#searchResults button *{pointer-events:none}
+#searchMore{width:100%}
 </style>
 </head>
 <body>
@@ -291,12 +319,24 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 </aside>
 <div id="taskShade" hidden></div>
 <div id="taskCalendar" role="dialog" aria-label="期日の選択" hidden></div>
+<button id="searchButton" aria-label="検索"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+<div id="search" hidden>
+  <section id="searchBox" role="dialog" aria-modal="true" aria-label="検索">
+    <div id="searchBar">
+      <input id="searchInput" aria-label="検索する言葉" placeholder="検索" autocomplete="off" spellcheck="false">
+      <button id="searchClear" aria-label="消す">×</button>
+      <button id="searchClose">閉じる</button>
+    </div>
+    <div id="searchResults"></div>
+  </section>
+</div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=26"></script>
-<script src="pins.js?v=26"></script>
-<script src="sheet.js?v=26"></script>
-<script src="tasks.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="canvas.js?v=27"></script>
+<script src="pins.js?v=27"></script>
+<script src="sheet.js?v=27"></script>
+<script src="tasks.js?v=27"></script>
+<script src="search.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
