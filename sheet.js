@@ -1,4 +1,4 @@
-// Read-only canvas preview. Only disclosure state is shared with the outline.
+// Narrow screens keep the read-only sheet. Wide screens borrow the page editor.
 'use strict';
 const CardSheet = (() => {
   const $ = s => document.querySelector(s);
@@ -36,36 +36,41 @@ const CardSheet = (() => {
     }
   }
   function layout() {
-    if (!id || busy()) return;
+    if (!page || busy()) return;
     const top = $('#canvas').getBoundingClientRect().top;
-    sheet.style.top = wide.matches ? top + 'px' : '50%';
+    sheet.style.top = '50%';
     // As the sheet reaches the top, leave room for the outline's navigation.
-    band.style.minHeight = wide.matches ? '' : 'max(0px, calc(100% - ' + (innerHeight - top) + 'px))';
+    band.style.minHeight = 'max(0px, calc(100% - ' + (innerHeight - top) + 'px))';
     full.hidden = title.scrollHeight <= title.clientHeight + 1;
   }
   function refresh() {
     const scroll = body.scrollTop;
-    paint(title, items.get(id).title.trim() || '（無題）', false);
+    paint(title, id ? items.get(id).title.trim() || '（無題）' : 'ホーム', false);
     full.replaceChildren(...Array.from(title.childNodes, n => n.cloneNode(true)));
     rows.replaceChildren();
     appendRows(rows, children(id));
     layout();
     body.scrollTop = scroll;
   }
-  function open(map, card, restored) {
+  function open(map, card) {
     if (busy() || !alive(items.get(card.dataset.id))) return;
-    const scroll = restored?.scroll ?? (id === card.dataset.id ? body.scrollTop : 0);
-    page = map; id = card.dataset.id;
-    $('.canvas-card.reading')?.classList.remove('reading');
-    card.classList.add('reading');
+    if (wide.matches) { SideEditor.open(map, card.dataset.id); return; }
+    show(map, card.dataset.id);
+    CanvasStage.reveal(card, sheet.getBoundingClientRect().top);
+  }
+  function show(map, target, restored) {
+    if (busy() || (target && !alive(items.get(target)))) return;
+    const scroll = restored?.scroll ?? (id === target ? body.scrollTop : 0);
+    page = map; id = target;
+    markCard(map, id);
     document.body.classList.add('reading');
     sheet.hidden = false;
     refresh();
     body.scrollTop = scroll;
-    if (!restored) CanvasStage.reveal(card, wide.matches ? Infinity : sheet.getBoundingClientRect().top);
   }
   function close() {
-    if (!id) return;
+    if (SideEditor.active()) { SideEditor.close(); return; }
+    if (!page) return;
     motion?.cancel(); motion = drag = null; entering = false;
     page = id = '';
     sheet.hidden = true;
@@ -86,19 +91,19 @@ const CardSheet = (() => {
     if (!map || busy()) return;
     const saved = returns.get(map);
     returns.delete(map);
-    const target = id || saved?.id;
-    if (!target) return;
-    const card = [...$('#canvasWorld').children].find(c => c.dataset.id === target);
-    if (!card) close();
-    else if (id) { card.classList.add('reading'); refresh(); }
-    else open(map, card, saved);
+    const target = page ? id : saved?.id;
+    if (target == null) return;
+    if (target && !alive(items.get(target))) close();
+    else if (wide.matches) {
+      close();
+      SideEditor.open(map, target);
+    } else show(map, target, saved);
   }
   function enter() {
-    if (!alive(items.get(id)) || root !== page) { close(); return; }
+    if ((id && !alive(items.get(id))) || root !== page) { close(); return; }
     entering = true;
     returns.set(page, {id, scroll:body.scrollTop});
-    CanvasStage.choose(id, 'outline');
-    location.hash = encodeURIComponent(id);
+    enterOutline(id);
   }
   function settle(target) {
     const from = sheet.getBoundingClientRect().top;
@@ -108,7 +113,6 @@ const CardSheet = (() => {
       else if (target === 1) close();
       else { layout(); CanvasStage.releaseRender(); }
     };
-    if (wide.matches) { finish(); return; }
     sheet.style.top = target * 100 + '%';
     if (reduced.matches || from === sheet.getBoundingClientRect().top) { finish(); return; }
     motion = sheet.animate([{top:from + 'px'}, {top:sheet.style.top}], {duration:220, easing:'ease-out'});
@@ -144,8 +148,208 @@ const CardSheet = (() => {
   band.onpointerup = band.onpointercancel = band.onlostpointercapture = release;
   $('#sheetEnter').onclick = () => { if (!busy()) settle(0); };
   $('#sheetClose').onclick = close;
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !entering) close(); });
+  document.addEventListener('keydown', e => { if (!wide.matches && e.key === 'Escape' && !entering) close(); });
   new ResizeObserver(layout).observe($('#canvas'));
   window.addEventListener('resize', layout);
-  return {open, close, busy, afterRender};
+  return {open, show, close, busy, afterRender, wide, target:() => id, hasReturn:map => returns.has(map)};
+})();
+
+// A link can point back to the canvas page itself, with no hash change.
+function enterOutline(id) {
+  if (id) CanvasStage.choose(id, 'outline');
+  if (id === root) {
+    replaceRoot(id, [...trail, root]);
+    render();
+  } else location.hash = encodeURIComponent(id);
+}
+
+// Find the enclosing card even when a link leads to a nested row.
+function panelPathFor(map, id) {
+  const list = [];
+  for (let it = items.get(id); it; it = items.get(it.parent)) {
+    list.unshift(it);
+    if (it.parent === map) return list;
+  }
+  return [{id:'', title:'ホーム'}, ...list];
+}
+function markCard(map, id) {
+  const first = panelPathFor(map, id)[0].id;
+  for (const card of $('#canvasWorld').children) card.classList.toggle('reading', card.dataset.id === first);
+}
+
+// The panel owns navigation only. The page still owns the URL and canvas.
+const SideEditor = (() => {
+  const panel = document.querySelector('#sideEditor');
+  const divider = panel.querySelector('#divider');
+  const wide = CardSheet.wide;
+  let current = null, resizing = null;
+  const returns = new Map();
+  const active = () => !!current;
+  const target = () => current?.id ?? root;
+  const valid = id => id === '' || alive(items.get(id));
+  const editingTitle = id => !!id && current?.id === id;
+
+  function finish() {
+    if (!current) return;
+    if (pickerOpen) closePicker(false);
+    if (cmd) closeCmd();
+    if (focusId) flushText(focusId);
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
+    focusId = homeEditId = null;
+    showTb(false);
+  }
+  function open(map, id) {
+    if (!valid(id)) return;
+    finish();
+    current = {map, id, stack:[], scroll:0};
+    render();
+    const card = $('.canvas-card.reading');
+    if (card) CanvasStage.reveal(card, Infinity);
+  }
+  function visit(id) {
+    if (!current) { location.hash = encodeURIComponent(id); return; }
+    if (!valid(id) || current.id === id) return;
+    finish();
+    current.stack.push(current.id);
+    current.id = id;
+    current.scroll = 0;
+    render();
+  }
+  function previous() {
+    finish();
+    current.id = current.stack.pop();
+    current.scroll = 0;
+    render();
+  }
+  function detach() {
+    finish();
+    current = null;
+    panel.hidden = true;
+    document.body.classList.remove('edit-side');
+    $('#panelTitle').replaceChildren();
+    outlineFrame.prepend($('#viewBar'));
+    $('#canvas').before(outlineFrame);
+    $('#picker').before($('#tb'));
+  }
+  function close() {
+    detach();
+    render();
+  }
+  function prepare(map) {
+    if (current && current.map !== map) detach();
+    if (!map || !wide.matches) return;
+    if (!current && returns.has(map)) {
+      current = returns.get(map);
+      returns.delete(map);
+    }
+    if (!current) return;
+    current.stack = current.stack.filter(valid);
+    if (!valid(current.id)) {
+      finish();
+      if (!current.stack.length) { detach(); return; }
+      current.id = current.stack.pop();
+      current.scroll = 0;
+    }
+    if (panel.hidden) {
+      outlineFrame.before($('#viewBar'));
+      panel.append(outlineFrame, $('#tb'));
+      panel.hidden = false;
+      document.body.classList.add('edit-side');
+      const preferred = lsGet('in.panelWidth', 420);
+      if (Number.isFinite(preferred)) document.body.style.setProperty('--preferred', preferred + 'px');
+    }
+  }
+  function draw() {
+    if (!current) return;
+    const it = items.get(current.id);
+    const title = $('#panelTitle'), crumbs = $('#panelPath');
+    title.replaceChildren(it && !dateOf(it) ? node(it, true) : it?.title || 'ホーム');
+    crumbs.replaceChildren();
+    for (const ancestor of panelPathFor(current.map, current.id)) {
+      if (crumbs.childNodes.length) crumbs.append(' › ');
+      const b = document.createElement('button');
+      b.textContent = ancestor.title || '（無題）';
+      b.onclick = () => visit(ancestor.id);
+      crumbs.append(b);
+    }
+    crumbs.scrollLeft = crumbs.scrollWidth;
+    $('#panelBack').hidden = !current.stack.length;
+    markCard(current.map, current.id);
+    layout();
+  }
+  function scroll(fallback) {
+    if (current?.scroll == null) return fallback;
+    const top = current.scroll;
+    delete current.scroll;
+    return top;
+  }
+  panel.querySelector('#panelClose').onclick = close;
+  panel.querySelector('#panelBack').onclick = previous;
+  panel.querySelector('#panelEnter').onclick = () => {
+    const scroll = outlineFrame.scrollTop;
+    finish();
+    returns.set(current.map, {...current, scroll});
+    const id = current.id;
+    enterOutline(id);
+  };
+  function restoreMap(id) {
+    if (returns.has(id) || CardSheet.hasReturn(id)) CanvasStage.choose(id, 'canvas');
+  }
+  document.addEventListener('keydown', e => {
+    if (!current || e.isComposing || e.keyCode === 229) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !pickerOpen) {
+      e.preventDefault();
+      if (cmd) closeCmd();
+      doAction(e.shiftKey ? 'redo' : 'undo');
+    }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    if (pickerOpen) closePicker(true);
+    else if (cmd) closeCmd();
+    else if (document.activeElement.closest('.t, #tb')) finish();
+    else close();
+  });
+  const maxWidth = () => innerWidth - $('#canvas').getBoundingClientRect().left - 360;
+  function layout() {
+    if (!current) return;
+    panel.style.top = $('#canvas').getBoundingClientRect().top + 'px';
+    divider.setAttribute('aria-valuemax', maxWidth());
+    divider.setAttribute('aria-valuenow', panel.offsetWidth);
+  }
+  function resize(width) {
+    document.body.style.setProperty('--preferred', width + 'px');
+    lsSet('in.panelWidth', width);
+    layout();
+  }
+  divider.onpointerdown = e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    divider.focus({preventScroll:true});
+    divider.setPointerCapture(e.pointerId);
+    resizing = {id:e.pointerId, start:e.clientX, width:panel.offsetWidth};
+  };
+  divider.onpointermove = e => {
+    if (resizing?.id !== e.pointerId) return;
+    resize(Math.min(maxWidth(), Math.max(320, resizing.width + resizing.start - e.clientX)));
+  };
+  divider.onlostpointercapture = () => { resizing = null; };
+  divider.ondblclick = () => resize(420);
+  divider.onkeydown = e => {
+    if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    resize(Math.min(maxWidth(), Math.max(320, panel.offsetWidth + (e.key === 'ArrowLeft' ? 10 : -10))));
+  };
+  new ResizeObserver(layout).observe(document.querySelector('#canvas'));
+  wide.addEventListener('change', () => {
+    if (current && !wide.matches) {
+      const {id, map} = current;
+      close();
+      CardSheet.show(map, id);
+    } else if (wide.matches && !$('#cardSheet').hidden) {
+      const id = CardSheet.target();
+      CardSheet.close();
+      open(root, id);
+    }
+  });
+  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap};
 })();
