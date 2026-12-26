@@ -8,6 +8,7 @@ const Memo = (() => {
   let composing = false;
 
   function resize() {
+    if (!box.offsetHeight) return; // hidden (search is open): measuring now would collapse the field to 0px
     input.style.height = 'auto';
     input.style.height = Math.min(120, input.scrollHeight) + 'px';
   }
