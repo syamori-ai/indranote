@@ -77,7 +77,10 @@ const Tasks = (() => {
       row.append(box);
     }
     const title = button('taskName', '', name + ' の場所を開く', () => visit(it.id));
-    if (s === 'now' || s === 'review') title.append(element('b', '', s === 'now' ? 'NOW' : '再検討'));
+    if (!event && s !== 'done') {
+      const mark = button('taskMark', StatusMenu.label(it), name + ' の状態 ' + StatusMenu.label(it), () => StatusMenu.open(it.id, mark));
+      row.append(mark);
+    }
     title.append(element('span', '', name), element('small', '', parent));
     row.append(title, button('taskDate', when, name + ' の期日を変更 ' + when, () => calendar(it.id)));
     return row;
@@ -90,7 +93,7 @@ const Tasks = (() => {
     requestAnimationFrame(() => { scheduled = false; draw(); });
   }
   function draw() {
-    if (picking) return;
+    if (picking || StatusMenu.active()) return;
     const full = root === page, day = today(), host = $('#tasks');
     const summary = !document.body.classList.contains('canvas-mode') && (dateFromId(root) || dateOf(items.get(root))) === day;
     const side = $('#sideTasks');
@@ -113,7 +116,7 @@ const Tasks = (() => {
       });
     }
     // Keep live buttons under the finger when sync or unrelated edits change nothing.
-    const key = JSON.stringify([full, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.when,n,p])])]);
+    const key = JSON.stringify([full, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.it.review,r.when,n,p])])]);
     if (key === signature) return;
     signature = key;
     const frag = document.createDocumentFragment();
@@ -243,5 +246,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
 })();

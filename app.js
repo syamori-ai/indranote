@@ -161,6 +161,7 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
     if (before === null) { if (cur && !cur.deletedAt) { cur.deletedAt = nowIso(); save(cur); } }
     else save({ ...before });
   }
+  if (snap.statusAction) back.statusAction = snap.statusAction;
   return back;
 }
 function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), true); }
@@ -175,19 +176,15 @@ function state(it) {
   if (it.status === '次の一手' || it.check === '未') return 'later';
   return 'none';
 }
-function setReview(it) { it.check = '未'; it.status = '再検討'; it.doneAt = ''; it.finishedAt = ''; }
-function setCancel(it) { it.check = ''; it.status = '中止'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
-function setNow(it) { if (state(it) !== 'now') { it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; it.doneAt = ''; } }
+function setReview(it) { it.review = ''; it.check = '未'; it.status = '再検討'; it.doneAt = ''; it.finishedAt = ''; }
+function setCancel(it) { it.review = ''; it.check = ''; it.status = '中止'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
+function setNow(it) { if (state(it) !== 'now') { it.review = ''; it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; it.doneAt = ''; } }
 function setLater(it) { it.check = '未'; it.status = '次の一手'; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.review = ''; }
-function setDone(it) { it.check = '済'; it.status = '完了'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
+function setDone(it) { it.review = ''; it.check = '済'; it.status = '完了'; it.doneAt = today(); if (it.startedAt && !it.finishedAt) it.finishedAt = nowIso(); }
 function setNone(it) { it.check = ''; it.status = ''; it.doneAt = ''; it.startedAt = ''; it.finishedAt = ''; it.due = ''; it.review = ''; }
 function cycleCheck(it) { // toolbar button: none -> LATER -> done -> none
   const s = state(it);
   if (s === 'none') setLater(it); else if (s === 'done' || s === 'cancel') setNone(it); else setDone(it);
-}
-function toggleNow(it) { // tap on the marker: LATER <-> NOW
-  if (state(it) === 'now') { it.status = '次の一手'; it.startedAt = ''; }
-  else { it.check = '未'; it.status = '進行中'; it.startedAt = nowIso(); it.finishedAt = ''; }
 }
 function toggleBox(it) { const s = state(it); if (s === 'done' || s === 'cancel') setLater(it); else setDone(it); }
 function elapsed(it) {
@@ -300,6 +297,7 @@ window.addEventListener('pagehide', () => {
   }
 });
 function render(keepHomeCaret = true) {
+  if (StatusMenu.active()) StatusMenu.close();
   if (Tasks.picking()) Tasks.closeCalendar();
   const fullTasks = root === Tasks.page;
   const previousTop = outlineFrame.scrollTop;
@@ -425,7 +423,7 @@ function displayMarkers(current, row, box, mk, due, time) {
   row.classList.toggle('cancel', s === 'cancel');
   showColor(row, current);
   box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
-  mk.textContent = s === 'now' ? 'NOW' : s === 'review' ? '再検討' : s === 'cancel' ? '中止' : 'LATER';
+  mk.textContent = StatusMenu.label(current);
   due.textContent = (current.due || '').slice(5).replace('-', '/');
   due.hidden = !current.due || s === 'done';
   time.textContent = elapsed(current);
@@ -455,7 +453,7 @@ function node(it, heading = false) {
     updateMarkers();
   };
   onOutlineClick(box, () => updateTask(toggleBox));
-  onOutlineClick(mk, () => updateTask(toggleNow));
+  onOutlineClick(mk, () => StatusMenu.open(it.id, mk));
   updateMarkers();
   // the ⌘ menu opens when the character just typed before the caret is "/" or "／".
   // (iPhone's Japanese keyboard sends it through text composition, so the typed key itself can't be relied on)
@@ -964,12 +962,12 @@ $('#pkQ').addEventListener('input', fillPicker);
 $('#pkClose').addEventListener('click', () => closePicker(true));
 // ---------- ⌘ menu (slash menu) ----------
 const CMDS = [
-  { g: '状態', label: 'LATER', keys: 'later れいたー あとで つぎのいって 次の一手', run: it => setLater(it) },
-  { g: '状態', label: 'NOW', keys: 'now なう いま 進行中 しんこうちゅう', run: it => setNow(it) },
-  { g: '状態', label: '完了', keys: 'done かんりょう 完了 すみ', run: it => setDone(it) },
-  { g: '状態', label: '再検討', keys: 'waiting さいけんとう 再検討 まち', run: it => setReview(it) },
-  { g: '状態', label: '中止', keys: 'canceled cancel ちゅうし 中止', run: it => setCancel(it) },
-  { g: '状態', label: '状態を外す', keys: 'none はずす 外す けす メモ', run: it => setNone(it) },
+  { g: '状態', label: StatusMenu.names.later, keys: 'later れいたー あとで つぎのいって 次の一手', run: it => setLater(it) },
+  { g: '状態', label: StatusMenu.names.now, keys: 'now なう いま 進行中 しんこうちゅう', run: it => setNow(it) },
+  { g: '状態', label: StatusMenu.names.done, keys: 'done かんりょう 完了 すみ', run: it => setDone(it) },
+  { g: '状態', label: StatusMenu.names.review, keys: 'waiting さいけんとう 再検討 まち', run: setReview },
+  { g: '状態', label: StatusMenu.names.cancel, keys: 'canceled cancel ちゅうし 中止', run: it => setCancel(it) },
+  { g: '状態', label: StatusMenu.names.none, keys: 'none はずす 外す けす メモ', run: it => setNone(it) },
   { g: '期日', label: '今日', keys: 'today きょう 今日', run: it => { setDue(it, today()); } },
   { g: '期日', label: '明日', keys: 'tomorrow あした あす 明日', run: it => { const d = new Date(); d.setDate(d.getDate()+1); setDue(it, d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0')); } },
   { g: '期日', label: '日付を選ぶ', keys: 'date picker ひづけ 日付 えらぶ きじつ 期日', date: true },
@@ -1039,6 +1037,11 @@ function stripSlash() { // take the typed "/..." out of the row; returns where i
 function runCmd(c) {
   if (!cmd) return; const id = cmd.id, at = stripSlash(); closeCmd();
   const it = editableItem(id);
+  if (c.run === setReview) {
+    focusItem(id, at);
+    StatusMenu.open(id, elOf(id), true);
+    return;
+  }
   if (c.pick) { focusItem(id, at); openPicker(c.pick); return; }
   if (c.pin) { focusItem(id, at); Pins.toggle(id); return; }
   act(() => { touch(it); c.run(it); save(it); }); // a step of its own: 取消 takes back the command, not the words
@@ -1155,6 +1158,7 @@ async function pull() {
     if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
   });
   reviveDays();
+  StatusMenu.validate();
   persist();
 }
 
@@ -1233,7 +1237,7 @@ async function syncPlacements() {
 }
 const unsent = () => dirty.size + plDirty.size + Pins.unsent();
 function selectingDue() {
-  return Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
+  return StatusMenu.active() || Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
 }
 async function sync() {
   if (!token) return;

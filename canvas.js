@@ -79,7 +79,7 @@ const CanvasStage = (() => {
     showColor(c, it);
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
-      const label = {later:'LATER', now:'NOW', done:'完了', review:'再検討', cancel:'中止'}[s];
+      const label = StatusMenu.label(it);
       const m = document.createElement('span'); m.className = 'canvas-mark';
       m.textContent = (s === 'done' ? '☑ ' : s === 'cancel' ? '× ' : '□ ') + label; meta.append(m);
     }

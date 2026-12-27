@@ -213,7 +213,22 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 .taskIcon span{width:19px;height:19px;border:2px solid #83a1c6;border-radius:5px;line-height:15px}
 #tasks .taskName{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit;font-size:16px;line-height:1.4;padding:6px 2px}
 .taskName small{display:block;color:#71777c;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.taskName b{font-size:12px;color:var(--acc);margin-right:6px}
+#tasks .taskMark{flex:none;min-height:44px;font-size:12px;font-weight:700;padding:2px;white-space:nowrap}
+.mk{white-space:nowrap}
+:is(.row,.sheet-row):has(.resource) .mk{flex:none}
+@media(max-width:390px){
+  :is(.row,.sheet-row).has-mk:not(.done){flex-wrap:wrap}
+  :is(.row,.sheet-row).has-mk:not(.done) .t{min-width:min(6em,100%)}
+  .mk{font-size:12px;margin-inline:2px}
+}
+#statusShade{position:fixed;inset:0;z-index:80}
+#statusMenu{position:fixed;width:196px;padding:4px;background:white;border:1px solid #ddd;border-radius:12px;box-shadow:0 4px 20px #0002;overflow:auto;overscroll-behavior:contain}
+#statusMenu :is(button,label){position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;background:none;border:0;padding:0 10px;font:inherit;color:inherit;cursor:pointer;border-radius:8px}
+#statusMenu [aria-pressed=true]{color:var(--acc);background:#edf5ff}
+#statusMenu small{margin-left:auto;color:#666}
+#statusMenu .remove{border-top:1px solid #ddd;font-size:14px;border-radius:0;color:#666}
+#statusMenu input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;margin:0;padding:0;border:0;appearance:none;-webkit-appearance:none}
+#statusMenu input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
 .finished .taskName span{text-decoration:line-through;color:#888}
 #tasks .taskDate,#tasks .taskMore{font-size:14px;min-width:56px}
 #tasks .overdue h2,#tasks .overdue .taskDate{color:#b5362a}
@@ -347,12 +362,13 @@ body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=28"></script>
-<script src="pins.js?v=28"></script>
-<script src="sheet.js?v=28"></script>
-<script src="tasks.js?v=28"></script>
-<script src="search.js?v=28"></script>
-<script src="memo.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="canvas.js?v=29"></script>
+<script src="pins.js?v=29"></script>
+<script src="sheet.js?v=29"></script>
+<script src="tasks.js?v=29"></script>
+<script src="search.js?v=29"></script>
+<script src="memo.js?v=29"></script>
+<script src="status.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
