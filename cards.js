@@ -80,6 +80,11 @@ const Cards = (() => {
       const it = stack.pop(), kids = children.get(it.id) || [];
       for (const child of kids) stack.push(child);
       if (dateOf(it) || (!it.title.trim() && !kids.length)) continue;
+      if (!prefs.showChildren) {
+        const parent = items.get(it.parent);
+        if (parent && !dateOf(parent) &&
+            !kids.some(child => child.title.trim() || children.has(child.id))) continue;
+      }
       const s = state(it), finished = s === 'done' || s === 'cancel';
       if (finished && !prefs.finished) continue;
       if (prefs.filter !== 'all' && prefs.filter !== (s === 'none' ? 'memo' : 'task')) continue;
@@ -187,11 +192,11 @@ const Cards = (() => {
   function controls() {
     for (const b of tools.querySelectorAll('button')) {
       b.ariaPressed = String(b.dataset.sort ? prefs.sort === b.dataset.sort :
-        b.dataset.filter ? prefs.filter === b.dataset.filter : prefs.finished);
+        b.dataset.filter ? prefs.filter === b.dataset.filter : prefs[b.dataset.toggle]);
     }
   }
   function init() {
-    prefs = {sort:'updatedAt', filter:'all', finished:false, ...lsGet('in.cards', {})};
+    prefs = {sort:'updatedAt', filter:'all', finished:false, showChildren:false, ...lsGet('in.cards', {})};
     controls();
     // A reload between visits clears the panel's in-memory return stack.
     const origin = history.state?.cardOrigin;
@@ -210,7 +215,7 @@ const Cards = (() => {
       if (!b) return;
       if (b.dataset.sort) prefs.sort = b.dataset.sort;
       else if (b.dataset.filter) prefs.filter = b.dataset.filter;
-      else prefs.finished = !prefs.finished;
+      else prefs[b.dataset.toggle] = !prefs[b.dataset.toggle];
       lsSet('in.cards', prefs);
       controls();
       outlineFrame.scrollTop = 0;

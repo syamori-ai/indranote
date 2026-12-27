@@ -50,6 +50,7 @@ const Memo = (() => {
     input.value = '';
     task.ariaPressed = 'false';
     remember();
+    if (root === Cards.page) outlineFrame.scrollTop = 0;
     render();
     document.body.style.setProperty('--memo-height', box.offsetHeight + 'px');
     toast('今日のページに入れました', '元に戻す', () => remove(note.id));

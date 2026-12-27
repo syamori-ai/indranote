@@ -318,8 +318,9 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 #cardTools{position:sticky;top:0;z-index:1;background:var(--bg);flex-wrap:wrap;padding:4px 8px;gap:0 8px;border-bottom:1px solid var(--line);font-size:13px}
 #cardTools button{min-height:44px;padding:0 5px;background:none;border:0;border-radius:8px;color:#526475;font:inherit}
 #cardTools [aria-pressed=true]{background:#e3ebf4;color:var(--acc);font-weight:bold}
-#cardFinished:before{content:'□ '}
-#cardFinished[aria-pressed=true]:before{content:'☑ '}
+#cardTools [data-toggle]:before{content:'□ '}
+#cardTools [data-toggle][aria-pressed=true]:before{content:'☑ '}
+@media(max-width:480px){#cardTools button span{display:none}}
 #cardCount{margin-left:auto;color:#59656e}
 #cardGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46%,180px),1fr));gap:10px;padding:10px}
 #cardGrid p{grid-column:1/-1;text-align:center;color:var(--sub)}
@@ -353,7 +354,11 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
   <div id="cardTools">
     <div><button data-sort="updatedAt">更新順</button><button data-sort="createdAt">作った順</button></div>
     <div><button data-filter="all">すべて</button><button data-filter="memo">メモ</button><button data-filter="task">タスク</button></div>
-    <button id="cardFinished">済んだものも表示</button><span id="cardCount"></span>
+    <div>
+      <button id="cardFinished" data-toggle="finished" aria-label="済んだものも表示">済んだもの<span>も表示</span></button>
+      <button id="cardChildren" data-toggle="showChildren" aria-label="子の行も表示">子の行<span>も表示</span></button>
+    </div>
+    <span id="cardCount"></span>
   </div>
   <div id="cardGrid"></div>
 </section>
@@ -422,14 +427,14 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=32"></script>
-<script src="pins.js?v=32"></script>
-<script src="sheet.js?v=32"></script>
-<script src="tasks.js?v=32"></script>
-<script src="search.js?v=32"></script>
-<script src="memo.js?v=32"></script>
-<script src="status.js?v=32"></script>
-<script src="cards.js?v=32"></script>
-<script src="app.js?v=32"></script>
+<script src="canvas.js?v=33"></script>
+<script src="pins.js?v=33"></script>
+<script src="sheet.js?v=33"></script>
+<script src="tasks.js?v=33"></script>
+<script src="search.js?v=33"></script>
+<script src="memo.js?v=33"></script>
+<script src="status.js?v=33"></script>
+<script src="cards.js?v=33"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>
