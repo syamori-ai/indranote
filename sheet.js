@@ -187,9 +187,9 @@ const SideEditor = (() => {
   let current = null, resizing = null;
   const returns = new Map();
   const active = () => !!current;
-  const target = () => current?.id ?? root;
+  const target = () => current?.id ?? Cards.target() ?? root;
   const valid = id => id === '' || alive(items.get(id));
-  const editingTitle = id => !!id && current?.id === id;
+  const editingTitle = id => !!id && target() === id && (!!current || !!Cards.target());
 
   function finish() {
     if (!current) return;
@@ -209,6 +209,7 @@ const SideEditor = (() => {
     if (card) CanvasStage.reveal(card, Infinity);
   }
   function visit(id) {
+    if (Cards.target()) return Cards.visit(id);
     if (!current) { location.hash = encodeURIComponent(id); return; }
     if (!valid(id) || current.id === id) return;
     finish();

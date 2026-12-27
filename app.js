@@ -143,8 +143,9 @@ function save(it) {
         refreshDayControls = !existing || root !== parent;
       }
     }
-    const last = kids(it.parent).at(-1);
-    if (last) it.order = String(num(last.order) + 1);
+    const siblings = kids(it.parent);
+    if (siblings.length) it.order = String(draftFirst ? num(siblings[0].order) - 1 : num(siblings.at(-1).order) + 1);
+    draftFirst = false;
     elOf(it.id)?.removeAttribute('data-draft');
     draft = null;
   }
@@ -278,7 +279,7 @@ dayInput.addEventListener('change', () => {
   openDay(day);
 });
 let focusId = null, focusOff = 0;
-let draft = null, clearingList = false;
+let draft = null, draftFirst = false, clearingList = false;
 let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
@@ -389,10 +390,11 @@ const TitleFold = (() => {
 function render(keepHomeCaret = true) {
   if (StatusMenu.active()) StatusMenu.close();
   if (Tasks.picking()) Tasks.closeCalendar();
+  const card = Cards.target();
   const listPage = root === Tasks.page || root === Cards.page;
   const previousTop = outlineFrame.scrollTop;
   const active = document.activeElement;
-  if (keepHomeCaret && !SideEditor.target() && focusId && active === elOf(focusId)) focusOff = caret(active);
+  if (keepHomeCaret && (card || !SideEditor.target()) && focusId && active === elOf(focusId)) focusOff = caret(active);
   alignDayRoot();
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
@@ -407,26 +409,27 @@ function render(keepHomeCaret = true) {
   clearingList = true;
   list.textContent = '';
   if (panel) $('#panelTitle').replaceChildren();
+  if (card) $('#cardHeading').replaceChildren();
   clearingList = false;
   updateViewBar(!!virtualDay, canvasMode);
-  list.style.display = listPage || canvasMode && !panel ? 'none' : '';
+  list.style.display = (listPage && !card) || canvasMode && !panel ? 'none' : '';
   if ((canvasMode && !panel) || draft?.parent !== parent) draft = null;
   if (!canvasMode) CanvasStage.hide();
   const index = Tasks.indexRows();
-  if (!listPage && (!canvasMode || panel)) {
+  if (card || (!listPage && (!canvasMode || panel))) {
     const day = today();
     const rows = virtualDay ? [] : index.children.get(parent) || [];
     const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
     if (!top.length && (lsGet('in.pulled', false) || (parent ? !virtualDay : rows.length))) {
       if (!draft) { draft = blank(newId()); draft.parent = parent; draft.order = '1'; }
       top.push(draft);
-    } else if (pickerOpen && isDraft(pickFor)) {
-      top.push(draft);
+    } else if ((card && draft) || (pickerOpen && isDraft(pickFor))) {
+      if (draftFirst) top.unshift(draft); else top.push(draft);
     } else {
       draft = null;
     }
     for (const it of top) list.appendChild(node(it, false, index.children));
-    if (parent && !virtualDay) list.appendChild(backlinks(parent));
+    if (!card && parent && !virtualDay) list.appendChild(backlinks(parent));
   }
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
@@ -438,6 +441,7 @@ function render(keepHomeCaret = true) {
   $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   SideEditor.draw();
+  if (card) Cards.heading();
   TitleFold.measure();
   if ((!canvasMode || panel) && focusId && !pickerOpen && document.activeElement !== dayInput) {
     restoringFocus = true;
@@ -528,12 +532,14 @@ function node(it, heading = false, children) {
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
   const k = children ? children.has(it.id) : hasKids(it.id), col = isCollapsed(it);
   const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
+  if (col && k && Cards.target()) tog.classList.add('folded');
   tog.onclick = () => { if (!k) return; setCollapsed(it, !col); render(); };
   const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
   dot.onclick = () => { if (!isDraft(it.id)) SideEditor.visit(it.id); };
   const box = document.createElement('span'); box.className = 'box';
   const mk = document.createElement('span'); mk.className = 'mk';
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
+  if (Cards.target()) cardText.set(t, it.title);
   TitleFold.watch(t);
   if (isDraft(it.id)) t.dataset.draft = '';
   const due = document.createElement('span'); due.className = 'due';
@@ -578,7 +584,12 @@ function node(it, heading = false, children) {
         if (active !== elOf(it.id) && !active?.closest('#tb, #picker')) finishHomeEdit(it.id);
       }, 0);
     } else flushText(it.id);
-    const cur = editableItem(it.id); if (cur) { paint(t, cur.title); showResource(row, cur); }
+    const cur = editableItem(it.id);
+    if (cur) {
+      if (cardText.has(t)) cardText.set(t, cur.title);
+      paint(t, cur.title);
+      showResource(row, cur);
+    }
   });
   t.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (!pickerOpen && !a?.matches('.t, .cdate, #dueIn')) showTb(false); }, 150));
   t.addEventListener('paste', e => onPaste(e, it.id, t));
@@ -752,13 +763,14 @@ function caret(t) { const sel = getSelection(); if (!sel.rangeCount) return 0; c
 // Correct the caret after focus or keyboard resizing, without fighting manual scrolling.
 function revealCaret() {
   const t = document.activeElement, sel = getSelection();
-  if (!t?.matches('#list .row .t') || !sel.rangeCount || !t.contains(sel.focusNode)) return;
+  if (!t?.matches('#list .row .t, #cardHeading .t') || !sel.rangeCount || !t.contains(sel.focusNode)) return;
   const range = document.createRange();
   range.setStart(sel.focusNode, sel.focusOffset);
   const rect = range.getClientRects()[0] || t.getBoundingClientRect();
   const {top, bottom} = outlineFrame.getBoundingClientRect();
-  if (rect.top < top) outlineFrame.scrollTop += rect.top - top - 6;
-  else if (rect.bottom > bottom) outlineFrame.scrollTop += rect.bottom - bottom + 6;
+  const margin = Cards.target() ? 12 : 6;
+  if (rect.top < top) outlineFrame.scrollTop += rect.top - top - margin;
+  else if (rect.bottom > bottom) outlineFrame.scrollTop += rect.bottom - bottom + margin;
 }
 let revealFrame, keyboardTimer;
 function queueReveal() {
@@ -833,6 +845,9 @@ function moveBetweenRows(e, id, t) {
 
 // ---------- typing ----------
 const textTimers = {};
+// A pull can replace the item while the old text is still focused. A blur
+// without an edit must not write that old text back over the remote change.
+const cardText = new WeakMap();
 const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   queueReveal();
@@ -852,9 +867,13 @@ function flushText(id, t = elOf(id)) {
   if (!t || !it || t.dataset.painted) return;
   clearTimeout(textTimers[id]); delete textTimers[id];
   const v = editorTitle(t);
+  if (cardText.has(t)) {
+    if (v === cardText.get(t)) return;
+    cardText.set(t, v);
+  }
   if (v === it.title) return;
   const write = () => { touch(it); it.title = v; save(it); };
-  if ((SideEditor.active() || isDraft(id) || homeEditId === id) && !pending) act(write); else write();
+  if ((Cards.target() || SideEditor.active() || isDraft(id) || homeEditId === id) && !pending) act(write); else write();
 }
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
@@ -881,7 +900,8 @@ function onKey(e, id, t) {
     if (e.key === 'Enter') {
       e.preventDefault();
       flushText(id);
-      focusItem(visibleOrder()[0], 0);
+      if (Cards.target() && caret(t) === editorTitle(t).length) Cards.addLine(true);
+      else focusItem(visibleOrder()[0], 0);
     }
     return;
   }
@@ -1354,7 +1374,7 @@ async function sync() {
     try { await Pins.sync(); }
     catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');
-    if (!selectingDue()) {
+    if (!Cards.afterSync() && !selectingDue()) {
       CanvasStage.requestRender();
       if (document.activeElement?.matches('#list .t')) Tasks.draw();
     }
@@ -1381,7 +1401,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { rememberLeftDay(); return; }
   const left = lsGet('in.leftDay', '');
   const day = today();
-  if (left && left !== day) {
+  if (!Cards.target() && left && left !== day) {
     for (const id of Object.keys(textTimers)) act(() => flushText(id));
     if (focusId) flushText(focusId);
     if (cmd) closeCmd();
@@ -1399,9 +1419,9 @@ setInterval(() => { for (const r of document.querySelectorAll('.row')) { const i
 
 // ---------- start ----------
 Pins.load();
+Cards.init();
 Search.init();
 Memo.init();
-Cards.init();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if ((!root && !history.state?.indranoteTrail) || (standalone && navigationType !== 'reload') ||
