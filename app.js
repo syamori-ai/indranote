@@ -162,11 +162,16 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
     if (before === null) { if (cur && !cur.deletedAt) { cur.deletedAt = nowIso(); save(cur); } }
     else save({ ...before });
   }
+  if (snap.formatCaret && snap.formatCaret.id === focusId) {
+    const {id, before, after} = snap.formatCaret;
+    back.formatCaret = {id, before:after, after:before};
+    focusOff = before;
+  }
   if (snap.statusAction) back.statusAction = snap.statusAction;
   return back;
 }
-function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), true); }
-function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), true); }
+function undo() { const snap = undoStack.pop(); if (!snap) { toast('取り消せる操作はありません'); return; } redoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), snap.formatCaret?.id !== focusId); }
+function redo() { const snap = redoStack.pop(); if (!snap) { toast('やり直せる操作はありません'); return; } undoStack.push(restore(snap)); reviveDays(); renderAfterHomeAction(snap.keys(), snap.formatCaret?.id !== focusId); }
 
 // ---------- task marker (Logseq style) ----------
 function state(it) {
@@ -436,9 +441,9 @@ function render(keepHomeCaret = true) {
   if (root && !listPage) {
     const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
     const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
-    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
+    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = plainTitle(q.title) || '（無題）'; cr.appendChild(a); }
   }
-  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
+  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (plainTitle(items.get(root).title) || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   SideEditor.draw();
   if (card) Cards.heading();
@@ -503,7 +508,7 @@ function backlinks(id) {
   const h = document.createElement('div'); h.className = 'bh'; h.textContent = 'この行へのリンク（' + refs.length + '）'; box.appendChild(h);
   for (const x of refs) {
     const d = document.createElement('div'); d.className = 'bi';
-    const path = []; let p = items.get(x.parent); while (p) { path.unshift(p.title.replace(REF, '…') || '（無題）'); p = items.get(p.parent); }
+    const path = []; let p = items.get(x.parent); while (p) { path.unshift(plainTitle(p.title).replace(REF, '…') || '（無題）'); p = items.get(p.parent); }
     if (path.length) { const sm = document.createElement('small'); sm.textContent = path.join(' › '); d.appendChild(sm); }
     const tx = document.createElement('div'); paint(tx, x.title); d.appendChild(tx);
     d.onclick = e => { if (e.target.classList.contains('lnk') || e.target.classList.contains('emb')) return; SideEditor.visit(x.parent || x.id); };
@@ -538,8 +543,8 @@ function node(it, heading = false, children) {
   dot.onclick = () => { if (!isDraft(it.id)) SideEditor.visit(it.id); };
   const box = document.createElement('span'); box.className = 'box';
   const mk = document.createElement('span'); mk.className = 'mk';
-  const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
-  if (Cards.target()) cardText.set(t, it.title);
+  const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title, {styled:!heading});
+  originalText.set(t, it.title);
   TitleFold.watch(t);
   if (isDraft(it.id)) t.dataset.draft = '';
   const due = document.createElement('span'); due.className = 'due';
@@ -565,11 +570,27 @@ function node(it, heading = false, children) {
     if (!grew) return; const off = caret(t);
     if (off > 0 && /[\/／]/.test(txt[off - 1])) openCmd(it.id, off - 1);
   };
-  t.addEventListener('input', () => { onText(it.id, t); slashCheck(); });
+  t.addEventListener('input', e => {
+    onText(it.id, t);
+    if (!e.isComposing && !heading) {
+      const {style} = lineFormat(t.textContent);
+      if (style) t.dataset.format = style;
+      else delete t.dataset.format;
+    }
+    slashCheck();
+  });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('mousedown', e => editPainted(t, e));
-  t.addEventListener('focus', () => { focusId = it.id; if (t.dataset.painted) { t.textContent = editableItem(it.id).title; delete t.dataset.painted; focusItem(it.id, null); } showTb(true); });
+  t.addEventListener('focus', () => {
+    focusId = it.id;
+    if (t.dataset.painted) {
+      t.textContent = originalText.get(t);
+      delete t.dataset.painted;
+      focusItem(it.id, null);
+    }
+    showTb(true);
+  });
   t.addEventListener('blur', e => {
     const menu = cmd;
     if (menu?.id === it.id) setTimeout(() => {
@@ -586,8 +607,8 @@ function node(it, heading = false, children) {
     } else flushText(it.id);
     const cur = editableItem(it.id);
     if (cur) {
-      if (cardText.has(t)) cardText.set(t, cur.title);
-      paint(t, cur.title);
+      originalText.set(t, cur.title);
+      paint(t, cur.title, {styled:!heading});
       showResource(row, cur);
     }
   });
@@ -706,7 +727,7 @@ function showResource(row, it) {
   const url = it?.contextUrl?.trim();
   if (!url || !isWebUrl(url) || /[,;|、，；]https?:\/\//i.test(url)) return;
   const key = url.replace(/\/$/, '');
-  for (const part of titleParts(it.title)) {
+  for (const part of parseTitle(it.title).parts) {
     if (part.kind === 'web' && part.raw.replace(/\/$/, '') === key) return;
   }
   const button = document.createElement('button');
@@ -715,21 +736,89 @@ function showResource(row, it) {
   bindWebLink(button, url);
   row.append(button);
 }
-function paint(t, text, {refs = true, urls = true} = {}) {
+// Keep offsets in the stored string (UTF-16, as used by Range and slice).
+const divider = text => /^-{3,}$/.test(text);
+function lineFormat(text) {
+  const prefix = /^(#{1,6}|>) (?=\s*\S)/.exec(text)?.[0] || '';
+  const style = divider(text) ? 'rule' : !prefix ? '' :
+    prefix === '> ' ? 'quote' : prefix === '# ' ? 'large' : 'small';
+  return {prefix, style};
+}
+function parseTitle(text) {
+  const {prefix, style} = lineFormat(text);
+  const parts = [], pairs = [];
+  let offset = prefix.length, open = -1;
+  function add(raw, kind, id) {
+    if (raw) parts.push({raw, kind, id, start:offset});
+    offset += raw.length;
+  }
+  if (style === 'rule') return {prefix, style, parts, pairs};
+  for (const part of titleParts(text.slice(offset))) {
+    const {raw, kind, id} = part;
+    if (kind) {
+      // A final closing delimiter may be consumed by the URL tokenizer.
+      if (kind === 'web' && open >= 0 && raw.endsWith('**') && isWebUrl(raw.slice(0,-2))) {
+        add(raw.slice(0,-2), kind);
+        pairs.push([open, offset]);
+        add('**');
+        open = -1;
+      } else add(raw, kind, id);
+      continue;
+    }
+    let from = 0;
+    for (const m of raw.matchAll(/\[\[[^\n]*?\]\]|\(\([^\n]*?\)\)|\*\*|[\r\n]/g)) {
+      add(raw.slice(from, m.index));
+      if (m[0] === '**') {
+        if (open < 0) open = offset;
+        else {
+          if (text.slice(open+2, offset).trim()) pairs.push([open, offset]);
+          open = -1;
+        }
+      } else if (m[0].length === 1) open = -1;
+      add(m[0]);
+      from = m.index + m[0].length;
+    }
+    add(raw.slice(from));
+  }
+  let i = 0, bold = false;
+  const visible = parts.filter(part => {
+    const pair = pairs[i];
+    if (pair && part.start === pair[bold ? 1 : 0]) {
+      if (bold) i++;
+      bold = !bold;
+      return false;
+    }
+    part.bold = bold;
+    return true;
+  });
+  return {prefix, style, pairs, parts:visible};
+}
+function plainTitle(text) {
+  if (!/^(?:#|>|---)|\*\*/.test(text)) return text;
+  return parseTitle(text).parts.map(p => p.raw).join('');
+}
+const sourceOffsets = new WeakMap();
+function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
   delete t.dataset.painted;
-  if (!/https?:\/\//i.test(text) && !text.match(REF)) { t.textContent = text; return; }
+  delete t.dataset.format;
+  if (!/^(?:#|>|---)|\*\*|https?:\/\//i.test(text) && !text.match(REF)) { t.textContent = text; return; }
+  const {parts, style, pairs} = parseTitle(text);
+  if (!style && !pairs.length && !parts.some(part => part.kind)) { t.textContent = text; return; }
+  if (styled && style) t.dataset.format = style;
+  if (style || pairs.length) t.dataset.painted = '1';
   t.textContent = '';
-  for (const {raw, id, kind} of titleParts(text)) {
-    if (!kind) { t.append(raw); continue; }
+  for (const {raw, id, kind, bold, start} of parts) {
     const sp = document.createElement('span');
-    sp.className = kind;
-    sp.dataset.rawLength = raw.length;
+    if (styled && bold) sp.classList.add('bold');
+    sourceOffsets.set(sp, start);
+    if (!kind) { sp.textContent = raw; t.append(sp); continue; }
+    sp.classList.add(kind);
     if (kind === 'web') {
       sp.textContent = webLabel(raw);
       if (urls) bindWebLink(sp, raw);
     } else {
       const ref = items.get(id);
-      sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
+      sp.textContent = alive(ref) ? (plainTitle(ref.title) || '（無題）') : '（削除済み）';
       if (refs) onOutlineClick(sp, () => {
         if (!alive(items.get(id))) return;
         SideEditor.visit(id);
@@ -743,19 +832,14 @@ function paint(t, text, {refs = true, urls = true} = {}) {
 }
 // Measure before focus replaces the shortened labels with the original text.
 function editPainted(t, e) {
-  if (!t.dataset.painted || e.button !== 0 || e.target !== t) return;
+  if (!t.dataset.painted || e.button !== 0 || e.target.closest('.web,.lnk,.emb')) return;
   const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
   const range = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
   const node = pos?.offsetNode || range?.startContainer, offset = pos?.offset ?? range?.startOffset;
   if (!node || !t.contains(node)) return;
-  let at = 0;
-  for (const child of t.childNodes) {
-    const length = Number(child.dataset?.rawLength) || child.textContent.length;
-    if (child === node) { at += offset; break; }
-    if (child.contains(node)) { if (offset) at += length; break; }
-    if (node === t && child === t.childNodes[offset]) break;
-    at += length;
-  }
+  const child = node === t ? t.childNodes[offset] : node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+  const at = child ? sourceOffsets.get(child) + (node === t ? 0 : offset)
+    : originalText.get(t).length;
   e.preventDefault();
   focusItem(t.dataset.id, at);
 }
@@ -847,13 +931,13 @@ function moveBetweenRows(e, id, t) {
 const textTimers = {};
 // A pull can replace the item while the old text is still focused. A blur
 // without an edit must not write that old text back over the remote change.
-const cardText = new WeakMap();
+const originalText = new WeakMap();
 const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   queueReveal();
   if (SideEditor.active()) {
     CanvasStage.preview(id, editorTitle(t));
-    if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = editorTitle(t) || '（無題）';
+    if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = plainTitle(editorTitle(t)) || '（無題）';
   }
   if (homeEditId !== id) finishHomeEdit(homeEditId);
   const it = editableItem(id);
@@ -866,11 +950,10 @@ function flushText(id, t = elOf(id)) {
   const it = editableItem(id);
   if (!t || !it || t.dataset.painted) return;
   clearTimeout(textTimers[id]); delete textTimers[id];
+  if (t.textContent === originalText.get(t)) return;
   const v = editorTitle(t);
-  if (cardText.has(t)) {
-    if (v === cardText.get(t)) return;
-    cardText.set(t, v);
-  }
+  if (v === originalText.get(t)) return;
+  originalText.set(t, v);
   if (v === it.title) return;
   const write = () => { touch(it); it.title = v; save(it); };
   if ((Cards.target() || SideEditor.active() || isDraft(id) || homeEditId === id) && !pending) act(write); else write();
@@ -916,7 +999,7 @@ function onKey(e, id, t) {
     e.preventDefault(); const off = caret(t);
     act(() => {
       flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
-      nw.title = text.slice(off); touch(it); it.title = text.slice(0, off); save(it);
+      nw.title = text.slice(Math.max(off, lineFormat(text).prefix.length)); touch(it); it.title = text.slice(0, off); save(it);
       if (off === text.length && hasKids(id) && !isCollapsed(it) && (SideEditor.target() || !futureHomeDate(it))) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
       else insertAfter(it, nw);
       save(nw); focusId = nw.id; focusOff = 0;
@@ -932,7 +1015,7 @@ function onKey(e, id, t) {
     const vis = visibleOrder(); const prevId = vis[vis.indexOf(id) - 1];
     if (hasKids(id) || !prevId) return;
     e.preventDefault(); const prev = items.get(prevId);
-    act(() => { flushText(id); const pl = prev.title.length; touch(prev); prev.title += it.title; save(prev); touch(it); it.deletedAt = nowIso(); save(it); focusId = prevId; focusOff = pl; });
+    act(() => { flushText(id); const pl = prev.title.length; touch(prev); prev.title += it.title.slice(lineFormat(it.title).prefix.length); save(prev); touch(it); it.deletedAt = nowIso(); save(it); focusId = prevId; focusOff = pl; });
     if (homeEditId === id) homeEditId = null;
     renderAfterHomeAction([prevId]); return;
   }
@@ -984,13 +1067,33 @@ function onPaste(e, id, t) {
 }
 
 // ---------- toolbar actions ----------
+let toolbarRange;
+function commandRange(t) {
+  const sel = getSelection();
+  if (!sel.rangeCount || !t.contains(sel.anchorNode) || !t.contains(sel.focusNode)) return;
+  const start = caret(t);
+  return {t, start, end:start + sel.getRangeAt(0).toString().length};
+}
 function doAction(a) {
   if (a === 'kb') { document.activeElement && document.activeElement.blur(); finishHomeEdit(homeEditId); showTb(false); return; }
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
   if (a === 'br') { insertBreak(); return; }
   if (a === 'lnk' || a === 'emb') { openPicker(a); return; }
-  if (a === 'cmd') { const t = focusId && elOf(focusId); if (!t) return; const off = caret(t); t.textContent = t.textContent.slice(0, off) + '/' + t.textContent.slice(off); focusItem(focusId, off + 1); onText(focusId, t); openCmd(focusId, off); return; }
+  if (a === 'cmd') {
+    const t = focusId && elOf(focusId);
+    if (!t) return;
+    const range = toolbarRange?.t === t ? toolbarRange : commandRange(t);
+    toolbarRange = null;
+    const off = range?.start ?? (t.dataset.painted ? originalText.get(t).length : caret(t));
+    if (t.dataset.painted) focusItem(focusId, off);
+    t.textContent = t.textContent.slice(0, off) + '/' + t.textContent.slice(off);
+    focusItem(focusId, off + 1);
+    onText(focusId, t);
+    openCmd(focusId, off);
+    cmd.selectionEnd = range?.end;
+    return;
+  }
   const id = focusId; const it = editableItem(id); if (!it || (isDraft(id) && ['del', 'in', 'out', 'up', 'down'].includes(a))) return;
   const t = elOf(id); focusOff = t ? caret(t) : 0;
   if (a === 'del') { // the row and its children go to the trash; can be undone
@@ -1063,11 +1166,15 @@ function closePicker(back) {
 }
 function fillPicker() {
   const q = $('#pkQ').value.trim().toLowerCase(), ul = $('#pkList'); ul.textContent = '';
-  const list = [...items.values()].filter(x => alive(x) && x.id !== pickFor && x.title && x.title.replace(REF, '').trim() && (!q || x.title.toLowerCase().includes(q)))
+  const list = [...items.values()].filter(x => {
+    if (!alive(x) || x.id === pickFor || !x.title) return false;
+    const title = plainTitle(x.title);
+    return title.replace(REF, '').trim() && (!q || title.toLowerCase().includes(q));
+  })
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 50);
   for (const x of list) {
-    const li = document.createElement('li'); li.textContent = x.title.replace(REF, '…');
-    const par = items.get(x.parent); if (par) { const sm = document.createElement('small'); sm.textContent = ' ‹ ' + (par.title || '').replace(REF, '…'); li.appendChild(sm); }
+    const li = document.createElement('li'); li.textContent = plainTitle(x.title).replace(REF, '…');
+    const par = items.get(x.parent); if (par) { const sm = document.createElement('small'); sm.textContent = ' ‹ ' + plainTitle(par.title || '').replace(REF, '…'); li.appendChild(sm); }
     li.onclick = () => pickRow(x.id); /* click, not pointerdown: scrolling the list must not pick a row */ ul.appendChild(li);
   }
   if (!list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = '見つかりません'; ul.appendChild(li); }
@@ -1082,6 +1189,9 @@ $('#pkQ').addEventListener('input', fillPicker);
 $('#pkClose').addEventListener('click', () => closePicker(true));
 // ---------- ⌘ menu (slash menu) ----------
 const CMDS = [
+  ...[['見出し（大）','みだし','# '], ['見出し（小）','みだし','## '], ['太字','ふとじ','bold'],
+      ['引用','いんよう','> '], ['区切り線','くぎりせん','rule']]
+    .map(([label, keys, format]) => ({g:'書式', label, keys, format})),
   { g: '状態', label: StatusMenu.names.later, keys: 'later れいたー あとで つぎのいって 次の一手', run: it => setLater(it) },
   { g: '状態', label: StatusMenu.names.now, keys: 'now なう いま 進行中 しんこうちゅう', run: it => setNow(it) },
   { g: '状態', label: StatusMenu.names.done, keys: 'done かんりょう 完了 すみ', run: it => setDone(it) },
@@ -1154,9 +1264,57 @@ function stripSlash() { // take the typed "/..." out of the row; returns where i
   cmd.from = undoStack.at(-1);
   return cmd.start;
 }
+function formatRow(it, format, at, end) {
+  const text = it.title;
+  const {prefix, pairs} = parseTitle(text);
+  let next;
+  if (format === 'rule') {
+    if (text && !divider(text)) {
+      const line = blank(newId());
+      touch(line);
+      line.title = '---';
+      insertAfter(it, line);
+      save(line);
+      return at;
+    }
+    next = text ? '' : '---';
+    at = next.length;
+  } else if (format === 'bold') {
+    const pair = pairs.find(([a,b]) => at >= a && end <= b+2 && (at !== end || (at > a && at < b+2)));
+    if (pair) {
+      const [a,b] = pair;
+      next = text.slice(0,a) + text.slice(a+2,b) + text.slice(b+2);
+      at = Math.max(a, Math.min(at-2, b-2));
+    } else {
+      next = text.slice(0,at) + '**' + text.slice(at,end) + '**' + text.slice(end);
+      at += 2;
+    }
+  } else {
+    const old = prefix || /^(#{1,6}|>) $/.exec(text)?.[0] || '';
+    const mark = old === format || (format === '## ' && old.startsWith('##')) ? '' : format;
+    next = mark + text.slice(old.length);
+    at = mark.length + Math.max(0, at - old.length);
+  }
+  touch(it);
+  it.title = next;
+  save(it);
+  return at;
+}
 function runCmd(c) {
-  if (!cmd) return; const id = cmd.id, at = stripSlash(); closeCmd();
+  if (!cmd) return;
+  const id = cmd.id, at = stripSlash(), end = cmd.selectionEnd ?? at;
+  closeCmd();
   const it = editableItem(id);
+  if (c.format) {
+    act(() => {
+      focusOff = formatRow(it, c.format, at, end);
+      pending.formatCaret = {id, before:at, after:focusOff};
+    });
+    focusId = id;
+    render(false);
+    queueReveal();
+    return;
+  }
   if (c.run === setReview) {
     focusItem(id, at);
     StatusMenu.open(id, elOf(id), true);
@@ -1217,7 +1375,10 @@ if (window.visualViewport) {
   fitViewport();
 }
 for (const b of document.querySelectorAll('#tb button')) {
-  b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard open
+  b.addEventListener('pointerdown', e => {
+    if (b.dataset.a === 'cmd') toolbarRange = commandRange(document.activeElement);
+    e.preventDefault(); // keep the keyboard open
+  });
   b.addEventListener('mousedown', e => e.preventDefault());
   b.addEventListener('click', () => doAction(b.dataset.a));
 }

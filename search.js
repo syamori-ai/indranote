@@ -11,9 +11,9 @@ const Search = (() => {
     .replace(/[ァ-ヶヽヾ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
 
   function title(it) {
-    return it.title.replace(REF, (_, link, embed) => {
+    return plainTitle(it.title).replace(REF, (_, link, embed) => {
       const other = items.get(link || embed);
-      return alive(other) ? other.title || '（無題）' : '（削除済み）';
+      return alive(other) ? plainTitle(other.title) || '（無題）' : '（削除済み）';
     });
   }
   function path(it) {
@@ -25,7 +25,7 @@ const Search = (() => {
     if (!isOpen()) return;
     index = [];
     for (const it of items.values()) {
-      if (!it.title.trim() || isDraft(it.id) || Tasks.inTrash(it)) continue;
+      if (divider(it.title) || !it.title.trim() || isDraft(it.id) || Tasks.inTrash(it)) continue;
       const name = title(it), status = state(it);
       index.push({it, name, key:fold(name), status, finished:status === 'done' || status === 'cancel'});
     }
