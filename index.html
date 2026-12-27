@@ -290,6 +290,17 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #memoTask[aria-pressed=true]{background:var(--acc);color:white}
 #memoTask[aria-pressed=true]::before{content:"✓ "}
 body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(safe-area-inset-bottom))}
+.row>.t.clipped:not(:focus){max-height:calc(3lh + 2px);overflow:clip}
+.titleToggle{display:block;margin-left:40px;min-width:44px;min-height:44px;border:0;background:none;color:var(--acc);font-size:13px;cursor:pointer;touch-action:pan-y}
+#tasks .taskIcon,#tasks .taskProgress{min-width:44px;min-height:44px;padding:0 2px}
+#tasks .taskProgress{font-size:13px;overflow-wrap:anywhere;max-width:64px}
+#tasks .taskChild small{display:inline;white-space:normal;margin-left:6px}
+@media(max-width:390px){
+  #tasks .taskLine:has(.taskProgress) .taskMark{max-width:56px;white-space:normal}
+  #tasks .taskLine:has(.taskProgress) .taskDate{max-width:68px;overflow-wrap:anywhere;padding-inline:2px}
+}
+body.keyboard-open #memo.writing{bottom:6px}
+body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px)}
 </style>
 </head>
 <body>
@@ -371,13 +382,13 @@ body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=29"></script>
-<script src="pins.js?v=29"></script>
-<script src="sheet.js?v=29"></script>
-<script src="tasks.js?v=29"></script>
-<script src="search.js?v=29"></script>
-<script src="memo.js?v=29"></script>
-<script src="status.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="canvas.js?v=30"></script>
+<script src="pins.js?v=30"></script>
+<script src="sheet.js?v=30"></script>
+<script src="tasks.js?v=30"></script>
+<script src="search.js?v=30"></script>
+<script src="memo.js?v=30"></script>
+<script src="status.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

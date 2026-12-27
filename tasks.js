@@ -23,30 +23,69 @@ const Tasks = (() => {
     const t = it && textTimers[it.id] && elOf(it.id);
     return t ? editorTitle(t) : it?.title || '';
   }
-  function collect(day, full) {
-    const groups = labels.map(() => []);
-    let count = 0;
+  const expanded = new Set();
+  // Share one index with the outline during a render. No cache across edits.
+  function indexRows() {
+    const children = new Map(), roots = [], order = new Map();
     for (const it of items.values()) {
+      if (it.deletedAt || isDraft(it.id)) continue;
+      order.set(it.id, order.size);
+      if (!items.has(it.parent)) roots.push(it);
+      const parent = it.parent || '';
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(it);
+    }
+    for (const group of children.values()) {
+      group.sort((a,b) => num(a.order) - num(b.order) || a.createdAt.localeCompare(b.createdAt));
+    }
+    return {children, roots, order};
+  }
+  function collect(day, full, summary, {children, roots, order}) {
+    const groups = labels.map(() => []), details = [];
+    let count = 0;
+    // Walk in outline order, carrying the nearest task through non-task rows.
+    function walk(it, owner) {
+      const kids = children.get(it.id);
       const s = state(it), event = s === 'none', finished = s === 'done' || s === 'cancel';
       const due = validDay(it.due) ? it.due : '';
-      if (event && (it.status || it.check || !due || due < day)) continue;
-      if (finished && localDay(it.doneAt) !== day) continue;
-      if (dateOf(it) || isDraft(it.id) || inTrash(it) || (!currentTitle(it).trim() && !hasKids(it.id))) continue;
       const review = s === 'review' ? localDay(it.review) : '';
-      if (review > day && (!due || due > day)) continue;
+      const task = !event && !dateOf(it) && (kids || currentTitle(it).trim());
+      let next = owner;
+      if (task) {
+        next = {it, s, finished, children:[], total:0, done:0};
+        if (owner) {
+          owner.children.push(next);
+          if (s !== 'cancel') owner.total++;
+          if (s === 'done') owner.done++;
+          if (full || summary) details.push([owner.it.id,it.id,s,due,currentTitle(it),expanded.has(it.id)]);
+        }
+      }
+      if (kids) for (const child of kids) walk(child, next);
+      if (event) {
+        if (it.status || it.check || !due || due < day || dateOf(it) || (!kids && !currentTitle(it).trim())) return;
+      } else if (!task) return;
+      if (finished && localDay(it.doneAt) !== day) return;
+      if (review > day && (!due || due > day)) return;
+      if (owner && !due && !event) {
+        if (finished && (!owner.finished || localDay(owner.it.doneAt) === day)) return;
+        if (!owner.finished && (s === 'later' || (s === 'review' && !review))) return;
+      }
       // Subtract calendar dates, independent of daylight saving transitions.
       const days = due ? (Date.parse(due) - Date.parse(day)) / 864e5 : Infinity;
       const group = days < 0 ? 0 : days === 0 || (review && review <= day) ? 1 :
         days <= 7 ? 2 : due ? 3 : 4;
       if (!event && !finished) count++;
-      if (!full && group > 2) continue;
+      if (!full && group > 2) return;
       const when = !due ? '期日' : days < 0 ? -days + '日超過' : !days ? '今日' :
         days <= 7 ? 'あと' + days + '日' : Number(due.slice(5,7)) + '/' + Number(due.slice(8));
-      groups[group].push({it, s, event, finished, when});
+      groups[group].push(event ? {it, s, event, when} : {...next, when});
     }
+    for (const it of roots) walk(it, null);
+    // Preserve insertion order for equal dates.
+    for (const group of groups) group.sort((a,b) => order.get(a.it.id) - order.get(b.it.id));
     for (const group of groups.slice(0,4)) group.sort((a,b) => (a.it.due || '9999-12-31').localeCompare(b.it.due || '9999-12-31'));
     groups[4].sort((a,b) => (b.s === 'now') - (a.s === 'now') || b.it.createdAt.localeCompare(a.it.createdAt));
-    return {groups, count};
+    return {groups, count, details};
   }
 
   function element(tag, cls, text) {
@@ -63,7 +102,8 @@ const Tasks = (() => {
     return b;
   }
   const open = () => { location.hash = page; };
-  function line({it, s, event, finished, when}, name, parent) {
+  function line(record, name, parent, depth = 0) {
+    const {it, s, event, finished, when, total, done} = record;
     const row = element('div', 'taskLine' + (finished ? ' finished' : ''));
     row.dataset.task = it.id;
     if (event) {
@@ -72,18 +112,37 @@ const Tasks = (() => {
       icon.setAttribute('aria-label', '予定');
       row.append(icon);
     } else {
-      const box = button('taskIcon', '', name + (finished ? ' を未完了に戻す' : ' を完了にする'), () => change(it.id, toggleBox));
+      const box = button('taskIcon', '', name + (finished ? ' を未完了に戻す' : ' を完了にする'), () => change(it.id, toggleBox, depth ? row : null));
       box.append(element('span', '', finished ? s === 'cancel' ? '×' : '✓' : ''));
       row.append(box);
     }
     const title = button('taskName', '', name + ' の場所を開く', () => visit(it.id));
-    if (!event && s !== 'done') {
+    if (depth) {
+      row.classList.add('taskChild');
+      row.style.paddingLeft = Math.min(depth, 5) * 14 + 'px';
+      title.append(element('span', '', name));
+      const hint = [s === 'now' || s === 'review' ? it.status : '', it.due].filter(Boolean).join(' ');
+      if (hint) title.append(element('small', '', hint));
+      row.append(title);
+    } else if (!event && s !== 'done') {
       const mark = button('taskMark', StatusMenu.label(it), name + ' の状態 ' + StatusMenu.label(it), () => StatusMenu.open(it.id, mark));
       row.append(mark);
     }
-    title.append(element('span', '', name), element('small', '', parent));
-    row.append(title, button('taskDate', when, name + ' の期日を変更 ' + when, () => calendar(it.id)));
-    return row;
+    if (!depth) title.append(element('span', '', name), element('small', '', parent));
+    if (!depth) row.append(title, button('taskDate', when, name + ' の期日を変更 ' + when, () => calendar(it.id)));
+    if (!total) return row;
+    const open = expanded.has(it.id), progress = done + '/' + total;
+    const toggle = button('taskProgress', progress, name + ' 子のタスク ' + progress, () => {
+      if (open) expanded.delete(it.id); else expanded.add(it.id);
+      draw();
+    });
+    toggle.setAttribute('aria-expanded', open);
+    row.append(toggle);
+    if (!open) return row;
+    const block = element('div', 'taskGroup');
+    block.append(row);
+    for (const child of record.children) block.append(line(child, Pins.plain(currentTitle(child.it)), '', depth + 1));
+    return block;
   }
 
   let scheduled = false, picking = '', signature = '', target = '';
@@ -92,13 +151,13 @@ const Tasks = (() => {
     scheduled = true;
     requestAnimationFrame(() => { scheduled = false; draw(); });
   }
-  function draw() {
+  function draw(index = indexRows()) {
     if (picking || StatusMenu.active()) return;
     const full = root === page, day = today(), host = $('#tasks');
     const summary = !document.body.classList.contains('canvas-mode') && (dateFromId(root) || dateOf(items.get(root))) === day;
     const side = $('#sideTasks');
     if (full) side.setAttribute('aria-current', 'page'); else side.removeAttribute('aria-current');
-    const {groups, count} = collect(day, full);
+    const {groups, count, details} = collect(day, full, summary, index);
     $('#taskCount').textContent = count;
     const visible = [];
     if ($('#login').hidden && (full || summary)) {
@@ -116,7 +175,7 @@ const Tasks = (() => {
       });
     }
     // Keep live buttons under the finger when sync or unrelated edits change nothing.
-    const key = JSON.stringify([full, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.it.review,r.when,n,p])])]);
+    const key = JSON.stringify([full, details, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.it.review,r.when,n,p,expanded.has(r.it.id)])])]);
     if (key === signature) return;
     signature = key;
     const frag = document.createDocumentFragment();
@@ -136,7 +195,13 @@ const Tasks = (() => {
     if (top !== null) outlineFrame.scrollTop += editor.getBoundingClientRect().top - top;
   }
 
-  function change(id, edit) {
+  const childUndo = new WeakMap();
+  let lastCheck = 0;
+  function change(id, edit, row) {
+    // A separate, dated copy may disappear above this group after a check.
+    const group = row?.closest('section > .taskGroup');
+    const anchor = group?.firstChild.dataset.task;
+    const top = row?.getBoundingClientRect().top;
     const it = items.get(id);
     if (!alive(it)) return;
     const before = {...it};
@@ -144,9 +209,15 @@ const Tasks = (() => {
     const step = undoStack.at(-1);
     const fields = Object.keys(before).filter(k => k !== 'updatedAt' && before[k] !== it[k]);
     refresh(id);
+    if (anchor) {
+      const first = $('#tasks').querySelector('section > .taskGroup > [data-task="' + CSS.escape(anchor) + '"]');
+      const child = first?.parentElement.querySelector('[data-task="' + CSS.escape(id) + '"]');
+      if (child) outlineFrame.scrollTop += child.getBoundingClientRect().top - top;
+    }
     const message = edit !== toggleBox ? it.due ? '期日を変更しました' : '期日を消しました' :
       state(it) === 'done' ? '完了にしました' : '未完了に戻しました';
-    toast(message, '元に戻す', () => {
+    const chained = anchor && Date.now() - lastCheck < 5000;
+    const revert = () => {
       const current = items.get(id);
       if (!alive(current) || !undoStack.includes(step)) return;
       // A later text edit may already be above this action in the undo stack.
@@ -160,7 +231,17 @@ const Tasks = (() => {
         });
       }
       refresh(id);
-    });
+      const previous = chained && childUndo.get(undoStack.at(-1));
+      if (previous) {
+        lastCheck = Date.now();
+        toast(previous.message, '元に戻す', previous.revert);
+      }
+    };
+    if (anchor) {
+      lastCheck = Date.now();
+      childUndo.set(step, {message, revert});
+    }
+    toast(message, '元に戻す', revert);
   }
   function refresh(id) {
     const row = elOf(id)?.closest('.row');
@@ -189,6 +270,7 @@ const Tasks = (() => {
     const row = elOf(target)?.closest('.row');
     target = '';
     if (!row) return;
+    TitleFold.open(row.querySelector('.t'));
     row.scrollIntoView({block:'center'});
     row.animate([{backgroundColor:'#fff0ad'}, {backgroundColor:'#fff0ad', offset:0.65}, {backgroundColor:'transparent'}], 2000);
   }
@@ -250,5 +332,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
 })();
