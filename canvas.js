@@ -43,9 +43,9 @@ const CanvasStage = (() => {
     return kids(id).filter(it => it.title.trim() || hasKids(it.id));
   }
   function titleText(it) {
-    return (it.title.trim() ? it.title : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
+    return (it.title.trim() ? plainTitle(it.title) : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
       const ref = items.get(a || b);
-      return alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
+      return alive(ref) ? (plainTitle(ref.title) || '（無題）') : '（削除済み）';
     });
   }
   function sizeCard(card, p) {
@@ -77,6 +77,7 @@ const CanvasStage = (() => {
   }
   function fillCard(c, it, count) {
     showColor(c, it);
+    c.classList.toggle('divider', divider(it.title));
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
       const label = StatusMenu.label(it);
@@ -87,7 +88,7 @@ const CanvasStage = (() => {
     if (count) { const k = document.createElement('span'); k.textContent = '子' + count; meta.append(k); }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
-    c._text = titleText(it); c.setAttribute('aria-label', c._text);
+    c._text = titleText(it); c.setAttribute('aria-label', c._text || '区切り線');
     const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
     c.replaceChildren(t, meta, h);
   }

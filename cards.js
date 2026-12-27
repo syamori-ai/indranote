@@ -111,7 +111,7 @@ const Cards = (() => {
       if (!ancestor.id) continue;
       if (path.childNodes.length) path.append(' › ');
       const b = document.createElement('button');
-      b.textContent = ancestor.title || '（無題）';
+      b.textContent = plainTitle(ancestor.title) || '（無題）';
       b.onclick = () => visit(ancestor.id);
       path.append(b);
     }
@@ -303,10 +303,10 @@ const Cards = (() => {
   function title(it) {
     if (!it.title.trim()) return '（無題）';
     let text = '';
-    for (const {kind, raw, id} of titleParts(it.title)) {
+    for (const {kind, raw, id} of parseTitle(it.title).parts) {
       if (id) {
         const ref = items.get(id);
-        text += alive(ref) ? ref.title || '（無題）' : '（削除済み）';
+        text += alive(ref) ? plainTitle(ref.title) || '（無題）' : '（削除済み）';
       } else text += kind === 'web' ? webLabel(raw) : raw;
     }
     return text;
@@ -317,9 +317,10 @@ const Cards = (() => {
     // Starting from live roots skips entire deleted subtrees.
     const stack = [...index.roots];
     while (stack.length) {
-      const it = stack.pop(), kids = children.get(it.id) || [];
-      for (const child of kids) stack.push(child);
-      if (dateOf(it) || (!it.title.trim() && !kids.length)) continue;
+      const it = stack.pop(), all = children.get(it.id) || [];
+      for (const child of all) stack.push(child);
+      const kids = all.filter(child => !divider(child.title));
+      if (divider(it.title) || dateOf(it) || (!it.title.trim() && !kids.length)) continue;
       if (!prefs.showChildren) {
         const parent = items.get(it.parent);
         if (parent && !dateOf(parent) &&
@@ -337,7 +338,7 @@ const Cards = (() => {
     return result.sort((a,b) => b.time.localeCompare(a.time) || index.order.get(a.it.id) - index.order.get(b.it.id));
   }
   function paintCard(node, {it, s, finished}) {
-    const kids = children.get(it.id) || [], parent = items.get(it.parent);
+    const kids = (children.get(it.id) || []).filter(child => !divider(child.title)), parent = items.get(it.parent);
     const mark = s === 'none' ? '' : (s === 'done' ? '☑ ' : s === 'cancel' ? '☒ ' : '☐ ') + StatusMenu.label(it);
     const meta = [mark, it.due && '期日 ' + Tasks.localDay(it.due).slice(5).replace('-', '/'),
       isWebUrl(it.contextUrl?.trim() || '') && '↗'].filter(Boolean).join('  ');

@@ -30,7 +30,7 @@ const CardSheet = (() => {
       } else part(row, 'tog');
       part(row, sub.length ? 'dot kids' : 'dot', '•');
       const box = part(row, 'box'), mark = part(row, 'mk');
-      paint(part(row, 't', '', 'div'), it.title, {refs:false});
+      paint(part(row, 't', '', 'div'), it.title, {styled:false, refs:false});
       showResource(row, it);
       displayMarkers(it, row, box, mark, part(row, 'due'), part(row, 'el'));
       if (sub.length && !closed) appendRows(part(container, 'ch', '', 'div'), sub);
@@ -46,7 +46,7 @@ const CardSheet = (() => {
   }
   function refresh() {
     const scroll = body.scrollTop;
-    paint(title, id ? items.get(id).title.trim() || '（無題）' : 'ホーム', {refs:false, urls:false});
+    paint(title, id ? (items.get(id).title.trim() ? items.get(id).title : '（無題）') : 'ホーム', {styled:false, refs:false, urls:false});
     showResource(band, id && items.get(id));
     full.replaceChildren(...Array.from(title.childNodes, n => n.cloneNode(true)));
     rows.replaceChildren();
@@ -278,7 +278,7 @@ const SideEditor = (() => {
     for (const ancestor of panelPathFor(current.map, current.id)) {
       if (crumbs.childNodes.length) crumbs.append(' › ');
       const b = document.createElement('button');
-      b.textContent = ancestor.title || '（無題）';
+      b.textContent = plainTitle(ancestor.title) || '（無題）';
       b.onclick = () => visit(ancestor.id);
       crumbs.append(b);
     }

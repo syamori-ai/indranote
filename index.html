@@ -372,6 +372,14 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 #cardWindow .drop-after{box-shadow:0 2px var(--acc)}
 #cardWindow #list{min-height:calc(100% - 100px)}
 .card-open #toast{left:50%}
+.t[data-format=large]{font-size:1.45em;font-weight:700;line-height:1.45}
+.t[data-format=small]{font-size:1.18em;font-weight:700;line-height:1.5}
+.t[data-format=quote]{border-left:3px solid #abb5bf;padding-left:10px;color:var(--sub)}
+.t[data-format=rule]:not(:focus)::before{content:"";display:block;border-top:1px solid #abb5bf;margin-top:13px}
+.bold{font-weight:700}
+.canvas-card.divider{background:none;box-shadow:none;border-color:transparent;justify-content:center}
+.divider .canvas-meta,.divider .canvas-handle{display:none}
+.divider .canvas-title{width:56px;border-top:1px solid #8995a2;color:transparent;height:0}
 </style>
 </head>
 <body>
@@ -478,14 +486,14 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=34"></script>
-<script src="pins.js?v=34"></script>
-<script src="sheet.js?v=34"></script>
-<script src="tasks.js?v=34"></script>
-<script src="search.js?v=34"></script>
-<script src="memo.js?v=34"></script>
-<script src="status.js?v=34"></script>
-<script src="cards.js?v=34"></script>
-<script src="app.js?v=34"></script>
+<script src="canvas.js?v=35"></script>
+<script src="pins.js?v=35"></script>
+<script src="sheet.js?v=35"></script>
+<script src="tasks.js?v=35"></script>
+<script src="search.js?v=35"></script>
+<script src="memo.js?v=35"></script>
+<script src="status.js?v=35"></script>
+<script src="cards.js?v=35"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>
