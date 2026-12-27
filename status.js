@@ -132,7 +132,7 @@ const StatusMenu = (() => {
     if (key === 'review') reviewDates();
     else close();
   }
-  function open(id, anchor, review = false) {
+  function begin(id, anchor, key) {
     close();
     const it = editableItem(id);
     if (!alive(it) || Tasks.inTrash(it)) return;
@@ -146,7 +146,7 @@ const StatusMenu = (() => {
     shade.onclick = e => { if (e.target === shade) close(); };
     shade.append(panel);
     document.body.append(shade);
-    if (review) return select('review');
+    if (key) return select(key);
     for (const [key,text] of Object.entries(names)) {
       const row = option(text, state(it) === key, () => select(key));
       if (key === 'none') row.className = 'remove';
@@ -172,5 +172,12 @@ const StatusMenu = (() => {
   window.visualViewport?.addEventListener('resize', position);
   window.visualViewport?.addEventListener('scroll', position);
   window.addEventListener('resize', position);
-  return {names, label, open, close, validate, active:() => !!menu};
+  function open(id, anchor, review = false) {
+    begin(id, anchor, review ? 'review' : '');
+  }
+  function apply(id, key, anchor) {
+    if (key !== 'review' && state(items.get(id)) === key) return;
+    begin(id, anchor, key);
+  }
+  return {names, label, apply, open, close, validate, active:() => !!menu};
 })();
