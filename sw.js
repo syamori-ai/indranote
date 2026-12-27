@@ -1,6 +1,6 @@
 // INDRANOTE service worker: network first for the app files, cache as fallback (works offline).
-const C = 'indranote-v35';
-const FILES = ['./', 'index.html', 'tasks.js?v=35', 'search.js?v=35', 'memo.js?v=35', 'status.js?v=35', 'cards.js?v=35', 'app.js?v=35', 'canvas.js?v=35', 'pins.js?v=35', 'sheet.js?v=35', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const C = 'indranote-v36';
+const FILES = ['./', 'index.html', 'tasks.js?v=36', 'search.js?v=36', 'memo.js?v=36', 'status.js?v=36', 'cards.js?v=36', 'app.js?v=36', 'canvas.js?v=36', 'pins.js?v=36', 'sheet.js?v=36', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

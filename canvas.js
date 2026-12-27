@@ -104,7 +104,7 @@ const CanvasStage = (() => {
         count += Number(!!title.trim()) - Number(!!edit.title.trim());
       }
       fillCard(card, it.id === id ? {...it, title} : it, count);
-      sizeCard(card, getPlacement(mapId, it.id));
+      sizeCard(card, placementOf(it.id));
     }
   }
   // Structural actions call render synchronously. Coalesce other saves, such as
@@ -126,6 +126,20 @@ const CanvasStage = (() => {
     const timestamp = card => getPlacement(mapId, card.dataset.id)?.updatedAt || '';
     cards.sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
     cards.forEach((card, i) => { card.style.zIndex = i + 1; });
+  }
+  // Navigation alone must not enqueue newly calculated placements.
+  const previewMaps = new Set();
+  // Those positions stay put when rows are added or removed around them.
+  const automatic = new Map();
+  const placementOf = id => getPlacement(mapId, id) || automatic.get(placementKey(mapId, id));
+  // Once a card is arranged, save its neighbours too. Otherwise the next
+  // visit would lay them out again below the card that was moved.
+  function keepLayout() {
+    if (!previewMaps.delete(mapId)) return;
+    for (const card of world.children) {
+      const p = placementOf(card.dataset.id);
+      if (!getPlacement(mapId, card.dataset.id)) putPlacement(p);
+    }
   }
   function draw(id) {
     cancelAnimationFrame(cardFrame); cardFrame = null;
@@ -149,7 +163,7 @@ const CanvasStage = (() => {
     let bottom = -Infinity;
     for (const it of children) {
       const card = cardFor(it); world.append(card);
-      const p = getPlacement(id, it.id);
+      const p = previewMaps.has(id) ? placementOf(it.id) : getPlacement(id, it.id);
       if (!p) { missing.push([it, card]); continue; }
       positionCard(card,p); sizeCard(card,p);
       bottom = Math.max(bottom, p.y + card.offsetHeight);
@@ -159,12 +173,14 @@ const CanvasStage = (() => {
       const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
       positionCard(card,p); sizeCard(card,p);
       rowH = Math.max(rowH, card.offsetHeight);
-      putPlacement(p);
+      if (previewMaps.has(id)) automatic.set(placementKey(id, it.id), p);
+      else putPlacement(p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
     stackCards();
   }
   function hide() {
+    first = null;
     if (viewport) { revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
     document.body.classList.remove('canvas-mode');
     mapId = ''; view = null;
@@ -186,6 +202,7 @@ const CanvasStage = (() => {
         if (cmd) closeCmd();
         a?.blur(); focusId = null; showTb(false);
       }
+      previewMaps.delete(id);
       choose(id, next); render();
     };
   }
@@ -204,6 +221,35 @@ const CanvasStage = (() => {
     if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); drag.card.style.zIndex = drag.z; }
     drag = null;
   }
+  let first = null, suppressClick = false;
+  // The panel can cover the original screen point before the next press.
+  function intercept(e) {
+    suppressClick = false;
+    const hit = first;
+    first = null;
+    if (!hit || busy() || e.pointerType !== 'mouse' || e.button !== 0 || hit.map !== mapId ||
+        !CardSheet.wide.matches || e.timeStamp - hit.time > 400 ||
+        Math.hypot(e.clientX-hit.x, e.clientY-hit.y) > 5 ||
+        !e.target.closest('#canvas, #sideEditor')) return;
+    const card = e.target.closest('.canvas-card');
+    if (card && card.dataset.id !== hit.id) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // Keep normal capture and drag handling, including a drag on the second press.
+    down(e);
+    if (drag) drag.hit = hit;
+  }
+  function enter(hit) {
+    suppressClick = true;
+    if (hit.map !== mapId || hashRoot() !== mapId ||
+        !visibleChildren(mapId).some(it => it.id === hit.id)) return;
+    view = hit.view;
+    remember();
+    previewMaps.add(mapId);
+    const canvas = visibleChildren(hit.id).length > 0;
+    if (canvas) previewMaps.add(hit.id);
+    SideEditor.enterCard(mapId, hit.id, hit.panel, canvas ? 'canvas' : 'outline');
+  }
   function down(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
@@ -215,7 +261,7 @@ const CanvasStage = (() => {
     }
     if (pointers.size > 2 || pinch) return;
     const card = e.target.closest('.canvas-card');
-    const base = card && getPlacement(mapId, card.dataset.id);
+    const base = card && (placementOf(card.dataset.id));
     drag = {id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
       resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
@@ -230,6 +276,7 @@ const CanvasStage = (() => {
     if (!drag.moved && Math.hypot(dx,dy) < 8) return;
     if (!drag.moved && drag.card) drag.card.style.zIndex = world.children.length + 1;
     drag.moved = true;
+    if (drag.hit && !drag.card) return;
     if (!drag.card) { view.x = drag.x + dx; view.y = drag.y + dy; apply(); return; }
     const cur = {...drag.base};
     if (drag.resize) {
@@ -252,6 +299,7 @@ const CanvasStage = (() => {
       else {
         const d = drag; drag = null;
         if (d.card && d.moved && d.current) {
+          keepLayout();
           // A drop must sort above the other cards even if the clock ties or runs behind.
           let at = Date.now();
           for (const card of world.children) {
@@ -262,7 +310,14 @@ const CanvasStage = (() => {
           stackCards();
         }
         else if (!d.moved) {
-          if (d.card) CardSheet.open(mapId, d.card);
+          if (d.hit) enter(d.hit);
+          else if (d.card) {
+            if (!d.resize && e.pointerType === 'mouse' && CardSheet.wide.matches) {
+              first = {map:mapId, id:d.card.dataset.id, time:e.timeStamp, x:e.clientX, y:e.clientY,
+                view:{...view}, panel:SideEditor.snapshot()};
+            }
+            CardSheet.open(mapId, d.card);
+          }
           else CardSheet.close();
         }
       }
@@ -270,6 +325,14 @@ const CanvasStage = (() => {
     remember(); releaseRender();
   }
   function bind() {
+    document.addEventListener('pointerdown', intercept, true);
+    document.addEventListener('click', e => {
+      if (!suppressClick || !e.detail) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener('wheel', () => { first = null; }, {capture:true, passive:true});
     viewport.addEventListener('pointerdown',down);
     viewport.addEventListener('pointermove',move);
     viewport.addEventListener('pointerup',e=>end(e,false));

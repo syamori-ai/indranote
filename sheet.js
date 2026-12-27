@@ -157,8 +157,8 @@ const CardSheet = (() => {
 })();
 
 // A link can point back to the canvas page itself, with no hash change.
-function enterOutline(id) {
-  if (id) CanvasStage.choose(id, 'outline');
+function enterOutline(id, mode = 'outline') {
+  if (id) CanvasStage.choose(id, mode);
   if (id === root) {
     replaceRoot(id, [...trail, root]);
     render();
@@ -295,6 +295,15 @@ const SideEditor = (() => {
   }
   panel.querySelector('#panelClose').onclick = close;
   panel.querySelector('#panelBack').onclick = previous;
+  function snapshot() {
+    return current && {...current, stack:[...current.stack], scroll:outlineFrame.scrollTop};
+  }
+  function enterCard(map, id, before, mode) {
+    finish();
+    if (before) returns.set(map, before);
+    else returns.delete(map);
+    enterOutline(id, mode);
+  }
   function rememberPanel() {
     if (!current) return;
     const scroll = outlineFrame.scrollTop;
@@ -308,14 +317,21 @@ const SideEditor = (() => {
   function restoreMap(id) {
     if (returns.has(id) || CardSheet.hasReturn(id)) CanvasStage.choose(id, 'canvas');
   }
+  let composing = null;
+  document.addEventListener('compositionstart', e => { composing = e.target; }, true);
+  document.addEventListener('compositionend', () => { composing = null; }, true);
   document.addEventListener('keydown', e => {
-    if (!current || e.isComposing || e.keyCode === 229) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !pickerOpen) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing === e.target) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+      // Cards owns its enlarged editor in the window capture phase.
+      if (Cards.target() || root === Cards.page || !$('#login').hidden ||
+          (!current && !$('#canvas').hidden) || Search.isOpen() || Tasks.picking() || StatusMenu.active() ||
+          pickerOpen || e.target.closest('input, textarea, select, #memo')) return;
       e.preventDefault();
       if (cmd) closeCmd();
       doAction(e.shiftKey ? 'redo' : 'undo');
     }
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (!current || e.key !== 'Escape') return;
     e.preventDefault();
     if (pickerOpen) closePicker(true);
     else if (cmd) closeCmd();
@@ -364,5 +380,5 @@ const SideEditor = (() => {
       open(root, id);
     }
   });
-  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel};
+  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel, snapshot, enterCard};
 })();
