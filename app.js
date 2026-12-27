@@ -296,6 +296,96 @@ window.addEventListener('pagehide', () => {
     try { sessionStorage.setItem('in.taskScroll', outlineFrame.scrollTop); } catch (_) {}
   }
 });
+// Only observe outline editors. Keep controls outside contenteditable and measure
+// natural scrollHeight even when the visible box is clipped to three lines.
+const TitleFold = (() => {
+  const opened = new Set();
+  const pending = new Set();
+  let frame;
+  const observer = new ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) {
+      if (contentRect.width && target !== document.activeElement) pending.add(target);
+    }
+    if (pending.size && !frame) frame = requestAnimationFrame(measure);
+  });
+  function measure() {
+    frame = 0;
+    const changes = [];
+    for (const t of pending) {
+      if (!t.isConnected || t === document.activeElement) continue;
+      const button = t.parentElement.nextElementSibling;
+      const content = t.scrollHeight - 2;
+      if (!button?.matches('.titleToggle') && content <= 28) continue;
+      const height = parseFloat(getComputedStyle(t).lineHeight);
+      const long = content > height * 4.5;
+      if (!long && !button?.matches('.titleToggle')) continue;
+      const clipped = long && !opened.has(t.dataset.id);
+      const hidden = [];
+      if (clipped) {
+        const bottom = t.getBoundingClientRect().top + 3 * height;
+        for (const link of t.querySelectorAll('[tabindex]')) {
+          if (link.getBoundingClientRect().top >= bottom) hidden.push(link);
+        }
+      }
+      changes.push({t, long, clipped, hidden});
+    }
+    pending.clear();
+    for (const {t, long, clipped, hidden} of changes) {
+      let button = t.parentElement.nextElementSibling;
+      if (!button?.matches('.titleToggle')) button = null;
+      if (!long) button?.remove();
+      else if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'titleToggle';
+        onOutlineClick(button, () => {
+          if (opened.has(t.dataset.id)) {
+            if (document.activeElement === t) t.blur();
+            opened.delete(t.dataset.id);
+            pending.add(t);
+            measure();
+          } else open(t);
+        });
+        t.parentElement.after(button);
+      }
+      show(t, !clipped);
+      for (const link of hidden) link.tabIndex = -1;
+    }
+  }
+  function show(t, full) {
+    t.classList.toggle('clipped', !full);
+    for (const link of t.querySelectorAll('[tabindex="-1"]')) link.tabIndex = 0;
+    const button = t.parentElement.nextElementSibling;
+    if (button?.classList.contains('titleToggle')) {
+      button.textContent = full ? '閉じる' : '続き';
+      button.setAttribute('aria-expanded', full);
+    }
+  }
+  function open(t) {
+    opened.add(t.dataset.id);
+    show(t, true);
+  }
+  function begin(changed) {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pending.clear();
+    if (changed) opened.clear();
+  }
+  function watch(t) {
+    pending.add(t);
+    observer.observe(t);
+    t.addEventListener('focus', () => open(t));
+    t.addEventListener('blur', () => {
+      if (t.isConnected && !clearingList) {
+        observer.unobserve(t);
+        observer.observe(t);
+      }
+    });
+  }
+  return {begin, watch, open, measure};
+})();
+
 function render(keepHomeCaret = true) {
   if (StatusMenu.active()) StatusMenu.close();
   if (Tasks.picking()) Tasks.closeCalendar();
@@ -311,6 +401,7 @@ function render(keepHomeCaret = true) {
   const canvasMode = !fullTasks && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
   SideEditor.prepare(canvasMode ? root : null);
   const panel = SideEditor.active(), parent = SideEditor.target();
+  TitleFold.begin(renderedRoot !== root || renderedOutline !== parent || (canvasMode && !panel));
   const list = $('#list');
   // Removing a focused editor can fire blur before the old DOM is detached.
   clearingList = true;
@@ -321,9 +412,10 @@ function render(keepHomeCaret = true) {
   list.style.display = fullTasks || canvasMode && !panel ? 'none' : '';
   if ((canvasMode && !panel) || draft?.parent !== parent) draft = null;
   if (!canvasMode) CanvasStage.hide();
+  const index = Tasks.indexRows();
   if (!fullTasks && (!canvasMode || panel)) {
     const day = today();
-    const rows = virtualDay ? [] : kids(parent);
+    const rows = virtualDay ? [] : index.children.get(parent) || [];
     const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
     if (!top.length && (lsGet('in.pulled', false) || (parent ? !virtualDay : rows.length))) {
       if (!draft) { draft = blank(newId()); draft.parent = parent; draft.order = '1'; }
@@ -333,7 +425,7 @@ function render(keepHomeCaret = true) {
     } else {
       draft = null;
     }
-    for (const it of top) list.appendChild(node(it));
+    for (const it of top) list.appendChild(node(it, false, index.children));
     if (parent && !virtualDay) list.appendChild(backlinks(parent));
   }
   // breadcrumbs
@@ -346,11 +438,12 @@ function render(keepHomeCaret = true) {
   $('#title').textContent = fullTasks ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   SideEditor.draw();
+  TitleFold.measure();
   if ((!canvasMode || panel) && focusId && !pickerOpen && document.activeElement !== dayInput) {
     restoringFocus = true;
     try { focusItem(focusId, focusOff); } finally { restoringFocus = false; }
   }
-  Tasks.draw();
+  Tasks.draw(index);
   outlineFrame.scrollTop = SideEditor.scroll(renderedRoot === root && renderedOutline === parent ? previousTop : 0);
   if (fullTasks && renderedRoot !== root) outlineFrame.scrollTop = taskScroll;
   Tasks.reveal();
@@ -429,10 +522,10 @@ function displayMarkers(current, row, box, mk, due, time) {
   time.textContent = elapsed(current);
   time.hidden = !time.textContent;
 }
-function node(it, heading = false) {
+function node(it, heading = false, children) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
-  const k = hasKids(it.id), col = isCollapsed(it);
+  const k = children ? children.has(it.id) : hasKids(it.id), col = isCollapsed(it);
   const tog = document.createElement('span'); tog.className = 'tog'; tog.textContent = k ? (col ? '▸' : '▾') : '';
   tog.onclick = () => { if (!k) return; setCollapsed(it, !col); render(); };
   const dot = document.createElement('span'); dot.className = 'dot' + (k ? ' kids' : ''); dot.textContent = '•';
@@ -440,6 +533,7 @@ function node(it, heading = false) {
   const box = document.createElement('span'); box.className = 'box';
   const mk = document.createElement('span'); mk.className = 'mk';
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title);
+  TitleFold.watch(t);
   if (isDraft(it.id)) t.dataset.draft = '';
   const due = document.createElement('span'); due.className = 'due';
   const time = document.createElement('span'); time.className = 'el';
@@ -494,7 +588,7 @@ function node(it, heading = false) {
   row.append(tog, dot, box, mk, t, due, time);
   showResource(row, it);
   wrap.appendChild(row);
-  if (!heading && k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of kids(it.id)) ch.appendChild(node(c)); wrap.appendChild(ch); }
+  if (!heading && k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of children.get(it.id)) ch.appendChild(node(c, false, children)); wrap.appendChild(ch); }
   return wrap;
 }
 function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
@@ -517,7 +611,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.titleToggle, .resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -624,7 +718,12 @@ function paint(t, text, {refs = true, urls = true} = {}) {
     } else {
       const ref = items.get(id);
       sp.textContent = alive(ref) ? (ref.title || '（無題）') : '（削除済み）';
-      if (refs) onOutlineClick(sp, () => { if (alive(items.get(id))) SideEditor.visit(id); });
+      if (refs) onOutlineClick(sp, () => {
+        if (!alive(items.get(id))) return;
+        SideEditor.visit(id);
+        const heading = $('#panelTitle .t[data-id]');
+        if (heading?.dataset.id === id) TitleFold.open(heading);
+      });
     }
     t.appendChild(sp);
     t.dataset.painted = '1';
@@ -1089,6 +1188,7 @@ if (window.visualViewport) {
       keyboardTimer = 0;
       if (keyboardOpen && homeEditId && document.activeElement === elOf(homeEditId)) document.activeElement.blur();
     }
+    document.body.classList.toggle('keyboard-open', open);
     keyboardOpen = open;
   }
   vv.addEventListener('resize', fitViewport);
