@@ -91,17 +91,15 @@ const StatusMenu = (() => {
     panel.style.top = Math.max(y+6,Math.min(top,y+h-height-6))+'px';
   }
   function option(text, selected, action, day) {
-    const row = document.createElement(action ? 'button' : 'label');
+    const row = document.createElement('button');
     row.textContent = (selected ? '✓ ' : '　') + text;
     if (day) {
       const small = document.createElement('small');
       small.textContent = short(day);
       row.append(small);
     }
-    if (action) {
-      row.setAttribute('aria-pressed', String(selected));
-      onOutlineClick(row, action);
-    }
+    row.setAttribute('aria-pressed', String(selected));
+    onOutlineClick(row, action);
     menu.panel.append(row);
     return row;
   }
@@ -116,13 +114,12 @@ const StatusMenu = (() => {
     }
     days.forEach((day,i) => option(['明日','1週間後','1か月後'][i], current === day, () => choose(day), day));
     const custom = current && !days.includes(current);
-    const row = option('日付を選ぶ', custom, null, custom && current);
-    const input = document.createElement('input');
-    input.type = 'date';
-    input.value = current;
-    input.setAttribute('aria-label','見直し日');
-    input.onchange = () => choose(input.value);
-    row.append(input);
+    option('日付を選ぶ', custom, () => {
+      if (session !== menu || !validate()) return;
+      menu.panel.classList.add('reviewCalendar');
+      menu.panel.scrollTop = 0;
+      Tasks.monthCalendar(menu.panel, current, choose, () => close(), '日付なし', position);
+    }, custom && current);
     option('日付なし', !current, () => choose(''));
     menu.panel.scrollTop = 0;
     position();
@@ -147,7 +144,6 @@ const StatusMenu = (() => {
     shade.onpointerdown = e => { if (e.target === shade) e.preventDefault(); };
     shade.onmousedown = e => { if (e.target === shade) e.preventDefault(); };
     shade.onclick = e => { if (e.target === shade) close(); };
-    shade.onwheel = shade.ontouchmove = e => { if (e.target === shade) close(); };
     shade.append(panel);
     document.body.append(shade);
     if (review) return select('review');
@@ -164,8 +160,14 @@ const StatusMenu = (() => {
     close();
   }, true);
   window.addEventListener('hashchange', () => close());
+  for (const type of ['wheel', 'touchmove']) {
+    window.addEventListener(type, e => {
+      if (menu && !menu.panel.contains(e.target)) close();
+    }, {capture:true, passive:true});
+  }
+  // Keyboard and toolbar resizing can scroll the editor without a gesture.
   window.addEventListener('scroll', e => {
-    if (menu && e.target !== window && !menu.panel.contains(e.target)) close();
+    if (menu && e.target !== window && !menu.panel.contains(e.target)) position();
   }, true);
   window.visualViewport?.addEventListener('resize', position);
   window.visualViewport?.addEventListener('scroll', position);

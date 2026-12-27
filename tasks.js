@@ -205,14 +205,17 @@ const Tasks = (() => {
     picking = id;
     const panel = $('#taskCalendar');
     $('#taskShade').hidden = panel.hidden = false;
-    const selected = it.due || today();
-    const month = new Date(selected.slice(0,7) + '-01T00:00:00');
     function choose(value) {
       picking = '';
       $('#taskShade').hidden = panel.hidden = true;
       if (items.get(id)?.due !== value) change(id, item => setDue(item, value));
       draw();
     }
+    monthCalendar(panel, it.due, choose, closeCalendar, '期日を消す');
+  }
+
+  function monthCalendar(panel, selected, choose, dismiss, clearLabel, reposition) {
+    const month = new Date((selected || today()).slice(0,7) + '-01T00:00:00');
     function paintMonth() {
       const y = month.getFullYear(), m = month.getMonth();
       const prefix = y + '-' + pad(m+1) + '-';
@@ -232,12 +235,13 @@ const Tasks = (() => {
         const value = prefix + pad(d);
         const b = button('', String(d), value, () => choose(value));
         if (d === 1) b.style.gridColumnStart = month.getDay()+1;
-        if (value === it.due) b.setAttribute('aria-pressed','true');
+        if (value === selected) b.setAttribute('aria-pressed','true');
         if (value === today()) b.setAttribute('aria-current','date');
         grid.append(b);
       }
       panel.replaceChildren(nav, grid, button('', '今日', '今日に設定', () => choose(today())),
-        button('', '期日を消す', '期日を消す', () => choose('')), button('', '閉じる', '閉じる', closeCalendar));
+        button('', clearLabel, clearLabel, () => choose('')), button('', '閉じる', '閉じる', dismiss));
+      reposition?.();
     }
     paintMonth();
   }
@@ -246,5 +250,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
 })();
