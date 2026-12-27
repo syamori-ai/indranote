@@ -958,7 +958,7 @@ function flushText(id, t = elOf(id)) {
   originalText.set(t, v);
   if (v === it.title) return;
   const write = () => { touch(it); it.title = v; save(it); };
-  if ((Cards.target() || SideEditor.active() || isDraft(id) || homeEditId === id) && !pending) act(write); else write();
+  if (pending) write(); else act(write);
 }
 function siblingsOf(it) { return kids(it.parent); }
 function renumber(list) { list.forEach((x, i) => { if (num(x.order) !== i + 1) { touch(x); x.order = String(i + 1); save(x); } }); }
