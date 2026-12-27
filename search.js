@@ -78,9 +78,8 @@ const Search = (() => {
     const button = element('button', 'hit ' + status);
     if (status !== 'none') {
       button.classList.add('has-mk');
-      const labels = {later:'LATER', now:'NOW', review:'再検討', cancel:'中止'};
       button.append(element('span','box', status === 'done' ? '✓' : status === 'cancel' ? '×' : ''),
-        element('span','mk',labels[status]));
+        element('span','mk',StatusMenu.label(it)));
     }
     const body = element('span','hitText'), heading = element('span','hitTitle');
     highlight(heading, hit);

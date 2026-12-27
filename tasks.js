@@ -77,7 +77,10 @@ const Tasks = (() => {
       row.append(box);
     }
     const title = button('taskName', '', name + ' の場所を開く', () => visit(it.id));
-    if (s === 'now' || s === 'review') title.append(element('b', '', s === 'now' ? 'NOW' : '再検討'));
+    if (!event && s !== 'done') {
+      const mark = button('taskMark', StatusMenu.label(it), name + ' の状態 ' + StatusMenu.label(it), () => StatusMenu.open(it.id, mark));
+      row.append(mark);
+    }
     title.append(element('span', '', name), element('small', '', parent));
     row.append(title, button('taskDate', when, name + ' の期日を変更 ' + when, () => calendar(it.id)));
     return row;
@@ -90,7 +93,7 @@ const Tasks = (() => {
     requestAnimationFrame(() => { scheduled = false; draw(); });
   }
   function draw() {
-    if (picking) return;
+    if (picking || StatusMenu.active()) return;
     const full = root === page, day = today(), host = $('#tasks');
     const summary = !document.body.classList.contains('canvas-mode') && (dateFromId(root) || dateOf(items.get(root))) === day;
     const side = $('#sideTasks');
@@ -113,7 +116,7 @@ const Tasks = (() => {
       });
     }
     // Keep live buttons under the finger when sync or unrelated edits change nothing.
-    const key = JSON.stringify([full, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.when,n,p])])]);
+    const key = JSON.stringify([full, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.it.review,r.when,n,p])])]);
     if (key === signature) return;
     signature = key;
     const frag = document.createDocumentFragment();
@@ -202,14 +205,17 @@ const Tasks = (() => {
     picking = id;
     const panel = $('#taskCalendar');
     $('#taskShade').hidden = panel.hidden = false;
-    const selected = it.due || today();
-    const month = new Date(selected.slice(0,7) + '-01T00:00:00');
     function choose(value) {
       picking = '';
       $('#taskShade').hidden = panel.hidden = true;
       if (items.get(id)?.due !== value) change(id, item => setDue(item, value));
       draw();
     }
+    monthCalendar(panel, it.due, choose, closeCalendar, '期日を消す');
+  }
+
+  function monthCalendar(panel, selected, choose, dismiss, clearLabel, reposition) {
+    const month = new Date((selected || today()).slice(0,7) + '-01T00:00:00');
     function paintMonth() {
       const y = month.getFullYear(), m = month.getMonth();
       const prefix = y + '-' + pad(m+1) + '-';
@@ -229,12 +235,13 @@ const Tasks = (() => {
         const value = prefix + pad(d);
         const b = button('', String(d), value, () => choose(value));
         if (d === 1) b.style.gridColumnStart = month.getDay()+1;
-        if (value === it.due) b.setAttribute('aria-pressed','true');
+        if (value === selected) b.setAttribute('aria-pressed','true');
         if (value === today()) b.setAttribute('aria-current','date');
         grid.append(b);
       }
       panel.replaceChildren(nav, grid, button('', '今日', '今日に設定', () => choose(today())),
-        button('', '期日を消す', '期日を消す', () => choose('')), button('', '閉じる', '閉じる', closeCalendar));
+        button('', clearLabel, clearLabel, () => choose('')), button('', '閉じる', '閉じる', dismiss));
+      reposition?.();
     }
     paintMonth();
   }
@@ -243,5 +250,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
 })();

@@ -213,7 +213,31 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 .taskIcon span{width:19px;height:19px;border:2px solid #83a1c6;border-radius:5px;line-height:15px}
 #tasks .taskName{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit;font-size:16px;line-height:1.4;padding:6px 2px}
 .taskName small{display:block;color:#71777c;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.taskName b{font-size:12px;color:var(--acc);margin-right:6px}
+#tasks .taskMark{flex:none;min-height:44px;font-size:12px;font-weight:700;padding:2px;white-space:nowrap}
+.mk{white-space:nowrap}
+:is(.row,.sheet-row):has(.resource) .mk{flex:none}
+@media(max-width:390px){
+  /* Keep the link in a full-height column. The title and dates share the second line. */
+  :is(.row,.sheet-row).has-mk:not(.done):has(.due:not([hidden]),.el:not([hidden]),.resource){
+    display:grid;grid-template-columns:22px 18px auto minmax(0,1fr) auto auto auto;gap:0
+  }
+  :is(.row,.sheet-row)>.mk{grid-area:1/4/2/7;justify-self:start}
+  :is(.row,.sheet-row)>.t{grid-area:2/1/3/5;min-width:0;overflow-wrap:anywhere}
+  :is(.row,.sheet-row)>.due{grid-area:2/5}
+  :is(.row,.sheet-row)>.el{grid-area:2/6}
+  :is(.row,.sheet-row)>.resource{grid-area:1/7/3/8}
+  .mk{font-size:12px;margin-inline:2px}
+}
+#statusShade{position:fixed;inset:0;z-index:80}
+#statusMenu{position:fixed;width:196px;padding:4px;background:white;border:1px solid #ddd;border-radius:12px;box-shadow:0 4px 20px #0002;overflow:auto;overscroll-behavior:contain}
+#statusMenu:where(:not(.reviewCalendar)) button{position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;background:none;border:0;padding:0 10px;font:inherit;color:inherit;cursor:pointer;border-radius:8px}
+#statusMenu [aria-pressed=true]{color:var(--acc);background:#edf5ff}
+#statusMenu:where(:not(.reviewCalendar)) small{margin-left:auto;color:#666}
+#statusMenu .remove{border-top:1px solid #ddd;font-size:14px;border-radius:0;color:#666}
+#statusMenu.reviewCalendar{width:336px;text-align:center}
+#statusMenu.reviewCalendar button{background-color:transparent;border:0;color:var(--acc);font:inherit;font-size:16px;min-width:0;min-height:44px;border-radius:7px;cursor:pointer;touch-action:pan-y}
+#statusMenu.reviewCalendar [aria-pressed=true]{background:#edf5ff}
+#statusMenu .monthNav button{width:44px}
 .finished .taskName span{text-decoration:line-through;color:#888}
 #tasks .taskDate,#tasks .taskMore{font-size:14px;min-width:56px}
 #tasks .overdue h2,#tasks .overdue .taskDate{color:#b5362a}
@@ -347,12 +371,13 @@ body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=28"></script>
-<script src="pins.js?v=28"></script>
-<script src="sheet.js?v=28"></script>
-<script src="tasks.js?v=28"></script>
-<script src="search.js?v=28"></script>
-<script src="memo.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="canvas.js?v=29"></script>
+<script src="pins.js?v=29"></script>
+<script src="sheet.js?v=29"></script>
+<script src="tasks.js?v=29"></script>
+<script src="search.js?v=29"></script>
+<script src="memo.js?v=29"></script>
+<script src="status.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
