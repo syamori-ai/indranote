@@ -1339,7 +1339,7 @@ async function syncPlacements() {
 }
 const unsent = () => dirty.size + plDirty.size + Pins.unsent();
 function selectingDue() {
-  return StatusMenu.active() || Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
+  return Tasks.swiping() || StatusMenu.active() || Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
 }
 async function sync() {
   if (!token) return;

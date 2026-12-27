@@ -112,6 +112,7 @@ const Tasks = (() => {
       icon.setAttribute('aria-label', '予定');
       row.append(icon);
     } else {
+      row.classList.add('swipeable');
       const box = button('taskIcon', '', name + (finished ? ' を未完了に戻す' : ' を完了にする'), () => change(it.id, toggleBox, depth ? row : null));
       box.append(element('span', '', finished ? s === 'cancel' ? '×' : '✓' : ''));
       row.append(box);
@@ -145,6 +146,69 @@ const Tasks = (() => {
     return block;
   }
 
+  let gesture = null;
+  const taskHost = document.getElementById('tasks');
+  function destination(dx, width) {
+    const long = Math.abs(dx) >= Math.max(64, width / 2);
+    return dx > 0 ? (long ? 'done' : 'now') : (long ? 'cancel' : 'review');
+  }
+  function endGesture(e) {
+    if (!gesture) return;
+    const {row, id, before, pageId, start, width, horizontal} = gesture;
+    gesture = null;
+    delete row.dataset.flick;
+    delete row.dataset.label;
+    row.style.removeProperty('--shift');
+    row.style.removeProperty('--cue-y');
+    if (horizontal && e?.type === 'touchend') {
+      if (e.cancelable) e.preventDefault();
+      const point = e.changedTouches[0], it = items.get(id);
+      const dx = point.clientX - start.clientX;
+      // A pull can replace or delete the item while its old row is still visible.
+      if (!e.touches.length && point.identifier === start.identifier && Math.abs(dx) >= 64 &&
+          pageId === root && hashRoot() === root && row.isConnected && alive(it) && !inTrash(it) &&
+          Object.keys(before).every(k => before[k] === it[k])) {
+        StatusMenu.apply(id, destination(dx, width), row);
+      }
+    }
+    changed();
+  }
+  document.addEventListener('touchstart', e => {
+    if (gesture) return endGesture();
+    const row = e.target.closest?.('.taskLine.swipeable');
+    if (!row || e.touches.length !== 1 || picking || StatusMenu.active()) return;
+    const {clientX, clientY, identifier} = e.touches[0], id = row.dataset.task;
+    const start = {clientX, clientY, identifier};
+    if (clientX <= 24 || clientX >= innerWidth - 24) return;
+    gesture = {row, id, start, pageId:root, before:{...items.get(id)}, width:row.getBoundingClientRect().width};
+  }, {capture:true, passive:true});
+  taskHost.addEventListener('touchmove', e => {
+    if (!gesture) return;
+    const {start, row, width} = gesture, point = e.touches[0];
+    if (e.touches.length !== 1 || point.identifier !== start.identifier || !e.cancelable) return endGesture();
+    const dx = point.clientX - start.clientX, dy = point.clientY - start.clientY;
+    if (!gesture.horizontal) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return endGesture();
+      gesture.horizontal = true;
+      // Keep the label near the finger even when a long title extends offscreen.
+      const bounds = row.getBoundingClientRect();
+      row.style.setProperty('--cue-y', (start.clientY - bounds.top) + 'px');
+    }
+    e.preventDefault();
+    const key = destination(dx, width);
+    if (row.dataset.flick !== key) {
+      row.dataset.flick = key;
+      row.dataset.label = StatusMenu.names[key];
+    }
+    row.style.setProperty('--shift', dx + 'px');
+  }, {passive:false});
+  taskHost.addEventListener('touchend', endGesture, {capture:true, passive:false});
+  document.addEventListener('visibilitychange', endGesture);
+  for (const type of ['touchcancel','blur','pagehide','hashchange','resize']) {
+    window.addEventListener(type, endGesture);
+  }
+
   let scheduled = false, picking = '', signature = '', target = '';
   function changed() {
     if (scheduled) return;
@@ -152,7 +216,8 @@ const Tasks = (() => {
     requestAnimationFrame(() => { scheduled = false; draw(); });
   }
   function draw(index = indexRows()) {
-    if (picking || StatusMenu.active()) return;
+    if (gesture && gesture.pageId !== root) endGesture();
+    if (gesture || picking || StatusMenu.active()) return;
     const full = root === page, day = today(), host = $('#tasks');
     const summary = !document.body.classList.contains('canvas-mode') && (dateFromId(root) || dateOf(items.get(root))) === day;
     const side = $('#sideTasks');
@@ -332,5 +397,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, picking: () => !!picking};
+  return {indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, swiping: () => !!gesture, picking: () => !!picking};
 })();

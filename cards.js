@@ -35,7 +35,7 @@ const Cards = (() => {
     render();
   }
   function show() {
-    if (root === page) { outlineFrame.scrollTop = 0; return; }
+    if (root === page) { back.click(); return; }
     const origin = {id:root, top:outlineFrame.scrollTop, panel:SideEditor.active() ? SideEditor.target() : null,
       canvas:document.body.classList.contains('canvas-mode')};
     history.replaceState({...history.state, cardOrigin:origin}, '');
@@ -166,6 +166,7 @@ const Cards = (() => {
   }
   function draw(index, previous, previousTop) {
     host.hidden = root !== page || !$('#login').hidden;
+    button.setAttribute('aria-label', host.hidden ? 'カード一覧' : 'カード一覧を閉じる');
     if (host.hidden) {
       button.removeAttribute('aria-current');
       const origin = history.state?.cardOrigin;

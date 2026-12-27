@@ -209,6 +209,16 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #tasks .taskHead{font-weight:600}
 #tasks h2{font-size:14px;color:#606970;margin:10px 6px 2px}
 .taskLine{display:flex;align-items:center;gap:2px;border-bottom:1px solid #0000000c}
+.taskLine.swipeable{touch-action:pan-y}
+.taskLine[data-flick]{position:relative;overflow:hidden;user-select:none;-webkit-user-select:none;
+  background:linear-gradient(to right,var(--cue) max(0px,var(--shift)),var(--bg) 0 calc(100% + min(0px,var(--shift))),var(--cue) 0)}
+.taskLine[data-flick]>button{transform:translateX(var(--shift))}
+.taskLine[data-flick]::after{content:attr(data-label);position:absolute;left:0;top:clamp(0px,calc(var(--cue-y) - 20px),100% - 40px);height:40px;display:grid;place-items:center;width:62px;background:var(--cue);color:white;font-size:14px;font-weight:bold;white-space:nowrap;pointer-events:none}
+.taskLine[data-flick="now"]{--cue:#175fa2}
+.taskLine[data-flick="done"]{--cue:#087548}
+.taskLine[data-flick="review"]{--cue:#865209}
+.taskLine[data-flick="cancel"]{--cue:#b12236}
+.taskLine:is([data-flick="review"],[data-flick="cancel"])::after{left:auto;right:0}
 .taskIcon{display:grid;place-items:center;width:40px;flex:none}
 .taskIcon span{width:19px;height:19px;border:2px solid #83a1c6;border-radius:5px;line-height:15px}
 #tasks .taskName{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit;font-size:16px;line-height:1.4;padding:6px 2px}
@@ -412,14 +422,14 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=31"></script>
-<script src="pins.js?v=31"></script>
-<script src="sheet.js?v=31"></script>
-<script src="tasks.js?v=31"></script>
-<script src="search.js?v=31"></script>
-<script src="memo.js?v=31"></script>
-<script src="status.js?v=31"></script>
-<script src="cards.js?v=31"></script>
-<script src="app.js?v=31"></script>
+<script src="canvas.js?v=32"></script>
+<script src="pins.js?v=32"></script>
+<script src="sheet.js?v=32"></script>
+<script src="tasks.js?v=32"></script>
+<script src="search.js?v=32"></script>
+<script src="memo.js?v=32"></script>
+<script src="status.js?v=32"></script>
+<script src="cards.js?v=32"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>
