@@ -217,7 +217,7 @@ let root = hashRoot();
 let trail = history.state?.indranoteTrail ?? [];
 const back = $('#btnBack');
 back.onclick = () => {
-  if (history.state?.searchVisit) return history.back();
+  if (history.state?.searchVisit || history.state?.cardVisit === root) return history.back();
   SideEditor.finish();
   homeEditId = focusId = null;
   replaceRoot(trail.length ? trail.at(-1) : items.get(root)?.parent || '', trail.slice(0, -1));
@@ -244,11 +244,11 @@ function alignDayRoot() { // only when the row itself is missing: a second row o
 const dayInput = $('#dayInput');
 const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
 function updateViewBar(virtual, canvasMode) {
-  CanvasStage.controls(root === Tasks.page ? '' : root, canvasMode, virtual);
+  CanvasStage.controls(root === Tasks.page || root === Cards.page ? '' : root, canvasMode, virtual);
   const signedOut = !$('#login').hidden;
   back.hidden = dayToday.hidden = signedOut;
   back.disabled = !root && !trail.length;
-  $('#viewBar').hidden = signedOut || !root || root === Tasks.page;
+  $('#viewBar').hidden = signedOut || !root || root === Tasks.page || root === Cards.page;
   const day = dateFromId(root) || dateOf(items.get(root));
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
@@ -389,7 +389,7 @@ const TitleFold = (() => {
 function render(keepHomeCaret = true) {
   if (StatusMenu.active()) StatusMenu.close();
   if (Tasks.picking()) Tasks.closeCalendar();
-  const fullTasks = root === Tasks.page;
+  const listPage = root === Tasks.page || root === Cards.page;
   const previousTop = outlineFrame.scrollTop;
   const active = document.activeElement;
   if (keepHomeCaret && !SideEditor.target() && focusId && active === elOf(focusId)) focusOff = caret(active);
@@ -397,8 +397,8 @@ function render(keepHomeCaret = true) {
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
   const virtualDay = !alive(items.get(root)) && dateFromId(root);
-  if (!fullTasks && root && !virtualDay && !alive(items.get(root))) root = '';
-  const canvasMode = !fullTasks && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
+  if (!listPage && root && !virtualDay && !alive(items.get(root))) root = '';
+  const canvasMode = !listPage && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
   SideEditor.prepare(canvasMode ? root : null);
   const panel = SideEditor.active(), parent = SideEditor.target();
   TitleFold.begin(renderedRoot !== root || renderedOutline !== parent || (canvasMode && !panel));
@@ -409,11 +409,11 @@ function render(keepHomeCaret = true) {
   if (panel) $('#panelTitle').replaceChildren();
   clearingList = false;
   updateViewBar(!!virtualDay, canvasMode);
-  list.style.display = fullTasks || canvasMode && !panel ? 'none' : '';
+  list.style.display = listPage || canvasMode && !panel ? 'none' : '';
   if ((canvasMode && !panel) || draft?.parent !== parent) draft = null;
   if (!canvasMode) CanvasStage.hide();
   const index = Tasks.indexRows();
-  if (!fullTasks && (!canvasMode || panel)) {
+  if (!listPage && (!canvasMode || panel)) {
     const day = today();
     const rows = virtualDay ? [] : index.children.get(parent) || [];
     const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
@@ -430,12 +430,12 @@ function render(keepHomeCaret = true) {
   }
   // breadcrumbs
   const cr = $('#crumbs'); cr.textContent = '';
-  if (root && !fullTasks) {
+  if (root && !listPage) {
     const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
     const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
     for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = q.title || '（無題）'; cr.appendChild(a); }
   }
-  $('#title').textContent = fullTasks ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
+  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (items.get(root).title || '（無題）') : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root);
   SideEditor.draw();
   TitleFold.measure();
@@ -445,7 +445,8 @@ function render(keepHomeCaret = true) {
   }
   Tasks.draw(index);
   outlineFrame.scrollTop = SideEditor.scroll(renderedRoot === root && renderedOutline === parent ? previousTop : 0);
-  if (fullTasks && renderedRoot !== root) outlineFrame.scrollTop = taskScroll;
+  if (root === Tasks.page && renderedRoot !== root) outlineFrame.scrollTop = taskScroll;
+  Cards.draw(index, renderedRoot, previousTop);
   Tasks.reveal();
   renderedOutline = parent;
   renderedRoot = root;
@@ -611,7 +612,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.titleToggle, .resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.titleToggle, .resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #cardGrid button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -1210,6 +1211,7 @@ window.addEventListener('hashchange', () => {
   const next = hashRoot();
   // Browser back/forward restores the trail saved on that entry.
   Search.restoreView();
+  Cards.restoreView(next);
   replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
   focusId = null; render();
 });
@@ -1399,6 +1401,7 @@ setInterval(() => { for (const r of document.querySelectorAll('.row')) { const i
 Pins.load();
 Search.init();
 Memo.init();
+Cards.init();
 const navigationType = performance.getEntriesByType('navigation')[0]?.type || 'navigate';
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if ((!root && !history.state?.indranoteTrail) || (standalone && navigationType !== 'reload') ||

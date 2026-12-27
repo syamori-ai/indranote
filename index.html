@@ -254,11 +254,11 @@ body:has(#tb.on) #toast{bottom:calc(var(--tb) + 72px + env(safe-area-inset-botto
 @media(hover:hover){#tasks button:hover,#taskCalendar button:hover{background:#edf2f7}}
 
 /* Search shares the sidebar offset and the keyboard-sized body. */
-#searchButton{position:absolute;z-index:9;left:calc(var(--side) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:white;border:1px solid var(--line);box-shadow:0 2px 10px #142d4426;color:#526475;cursor:pointer}
-#searchButton svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-body:has(#tb.on) :is(#searchButton,#memo){bottom:calc(var(--tb) + 14px + env(safe-area-inset-bottom))}
-body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :is(#searchButton,#memo){display:none}
-@media(pointer:coarse){body:has(#tb.on) :is(#searchButton,#memo){display:none}}
+:is(#searchButton,#cardsButton){position:absolute;z-index:9;left:calc(var(--side) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:white;border:1px solid var(--line);box-shadow:0 2px 10px #142d4426;color:#526475;cursor:pointer}
+:is(#searchButton,#cardsButton) svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+body:has(#tb.on) :is(#searchButton,#cardsButton,#memo){bottom:calc(var(--tb) + 14px + env(safe-area-inset-bottom))}
+body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :is(#searchButton,#cardsButton,#memo){display:none}
+@media(pointer:coarse){body:has(#tb.on) :is(#searchButton,#cardsButton,#memo){display:none}}
 #search:not([hidden]){position:absolute;inset:0;z-index:60;background:#15243255;display:flex;justify-content:center;padding:6vh 16px}
 #searchBox{display:flex;flex-direction:column;background:white;width:min(640px,100%);border-radius:14px;overflow:hidden;box-shadow:0 8px 40px #142d4426}
 @media(max-width:680px){
@@ -281,7 +281,7 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #searchMore{width:100%}
 #memo{position:absolute;z-index:9;left:calc(var(--side) + 70px);right:calc(var(--panel,0px) + 70px);margin:auto;max-width:480px;bottom:calc(14px + env(safe-area-inset-bottom));padding:11px 14px;background:white;border:1px solid var(--line);border-radius:24px;box-shadow:0 2px 10px #142d4426;cursor:text}
 #memoInput{display:block;width:100%;font-family:inherit;font-size:16px;line-height:24px;padding:0;border:none;resize:none;outline:none;max-height:24px;overflow:hidden}
-#memo:not(.writing) div,body:has(#memo.writing) #searchButton{display:none}
+#memo:not(.writing) div,body:has(#memo.writing) :is(#searchButton,#cardsButton){display:none}
 #memo.writing{left:calc(var(--side) + 8px);right:calc(var(--panel,0px) + 8px);bottom:max(4px,env(safe-area-inset-bottom));border-color:var(--acc);border-radius:16px;padding-bottom:5px}
 #memo.writing textarea{max-height:120px;overflow:auto}
 #memo div{display:flex;justify-content:space-between;margin-top:4px}
@@ -301,6 +301,27 @@ body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(
 }
 body.keyboard-open #memo.writing{bottom:6px}
 body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px)}
+#cardsButton{left:auto;right:calc(var(--panel,0px) + 14px)}
+#cardsButton[aria-current]{background:var(--acc);color:white}
+#cards{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+#cardTools,#cardTools div{display:flex;align-items:center}
+#cardTools{position:sticky;top:0;z-index:1;background:var(--bg);flex-wrap:wrap;padding:4px 8px;gap:0 8px;border-bottom:1px solid var(--line);font-size:13px}
+#cardTools button{min-height:44px;padding:0 5px;background:none;border:0;border-radius:8px;color:#526475;font:inherit}
+#cardTools [aria-pressed=true]{background:#e3ebf4;color:var(--acc);font-weight:bold}
+#cardFinished:before{content:'□ '}
+#cardFinished[aria-pressed=true]:before{content:'☑ '}
+#cardCount{margin-left:auto;color:#59656e}
+#cardGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46%,180px),1fr));gap:10px;padding:10px}
+#cardGrid p{grid-column:1/-1;text-align:center;color:var(--sub)}
+#cards button{cursor:pointer;touch-action:pan-y}
+#cardGrid button{min-width:0;height:232px;background:var(--c,white);border:1px solid #dadfe4;border-radius:12px;text-align:left;padding:10px;color:inherit;font-family:inherit;display:flex;flex-direction:column;gap:3px;scroll-margin:102px 0 82px;box-shadow:0 2px 4px #142d4409}
+#cardGrid button:hover{border-color:var(--acc)}
+#cardGrid span{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#56636f}
+#cardGrid .cardMeta{font-size:11px;line-height:15px;min-height:30px;white-space:normal;color:var(--acc)}
+#cardGrid .cardName{font-size:15px;line-height:21px;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:var(--fg)}
+#cardGrid .leaf{ -webkit-line-clamp:6 }
+#cardGrid .finished{text-decoration:line-through}
+#cardGrid .cardParent{margin-top:auto;border-top:1px solid #8292a32e;padding-top:4px;font-size:12px}
 </style>
 </head>
 <body>
@@ -318,6 +339,14 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 </div>
 </div>
 <section id="tasks" aria-label="タスク" hidden></section>
+<section id="cards" hidden aria-label="カード">
+  <div id="cardTools">
+    <div><button data-sort="updatedAt">更新順</button><button data-sort="createdAt">作った順</button></div>
+    <div><button data-filter="all">すべて</button><button data-filter="memo">メモ</button><button data-filter="task">タスク</button></div>
+    <button id="cardFinished">済んだものも表示</button><span id="cardCount"></span>
+  </div>
+  <div id="cardGrid"></div>
+</section>
 <main id="list"></main>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 </div>
@@ -369,6 +398,7 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
   <textarea id="memoInput" rows="1" placeholder="メモを書く…" aria-label="メモを書く"></textarea>
   <div><button id="memoTask" aria-pressed="false">タスクにする</button><button id="memoClose">閉じる</button></div>
 </div>
+<button id="cardsButton" aria-label="カード一覧"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="8" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/></svg></button>
 <button id="searchButton" aria-label="検索"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
 <div id="search" hidden>
   <section id="searchBox" role="dialog" aria-modal="true" aria-label="検索">
@@ -382,13 +412,14 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=30"></script>
-<script src="pins.js?v=30"></script>
-<script src="sheet.js?v=30"></script>
-<script src="tasks.js?v=30"></script>
-<script src="search.js?v=30"></script>
-<script src="memo.js?v=30"></script>
-<script src="status.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="canvas.js?v=31"></script>
+<script src="pins.js?v=31"></script>
+<script src="sheet.js?v=31"></script>
+<script src="tasks.js?v=31"></script>
+<script src="search.js?v=31"></script>
+<script src="memo.js?v=31"></script>
+<script src="status.js?v=31"></script>
+<script src="cards.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>
