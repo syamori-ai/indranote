@@ -810,7 +810,7 @@ function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
   for (const {raw, id, kind, bold, start} of parts) {
     const sp = document.createElement('span');
     if (styled && bold) sp.classList.add('bold');
-    sourceOffsets.set(sp, start);
+    sourceOffsets.set(sp, {start, length:raw.length, whole:!!kind});
     if (!kind) { sp.textContent = raw; t.append(sp); continue; }
     sp.classList.add(kind);
     if (kind === 'web') {
@@ -838,8 +838,10 @@ function editPainted(t, e) {
   const node = pos?.offsetNode || range?.startContainer, offset = pos?.offset ?? range?.startOffset;
   if (!node || !t.contains(node)) return;
   const child = node === t ? t.childNodes[offset] : node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
-  const at = child ? sourceOffsets.get(child) + (node === t ? 0 : offset)
-    : originalText.get(t).length;
+  const source = child && sourceOffsets.get(child);
+  // A link's label is shorter than its source: go before or after it, never inside.
+  const at = !source ? originalText.get(t).length
+    : source.start + (node === t || !offset ? 0 : source.whole ? source.length : offset);
   e.preventDefault();
   focusItem(t.dataset.id, at);
 }
@@ -1280,6 +1282,8 @@ function formatRow(it, format, at, end) {
     next = text ? '' : '---';
     at = next.length;
   } else if (format === 'bold') {
+    at = Math.max(at, prefix.length); // keep the line's own mark outside the bold
+    end = Math.max(end, at);
     const pair = pairs.find(([a,b]) => at >= a && end <= b+2 && (at !== end || (at > a && at < b+2)));
     if (pair) {
       const [a,b] = pair;
