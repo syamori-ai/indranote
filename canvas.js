@@ -104,7 +104,7 @@ const CanvasStage = (() => {
         count += Number(!!title.trim()) - Number(!!edit.title.trim());
       }
       fillCard(card, it.id === id ? {...it, title} : it, count);
-      sizeCard(card, getPlacement(mapId, it.id) || automatic.get(card));
+      sizeCard(card, placementOf(it.id));
     }
   }
   // Structural actions call render synchronously. Coalesce other saves, such as
@@ -129,7 +129,18 @@ const CanvasStage = (() => {
   }
   // Navigation alone must not enqueue newly calculated placements.
   const previewMaps = new Set();
-  const automatic = new WeakMap();
+  // Those positions stay put when rows are added or removed around them.
+  const automatic = new Map();
+  const placementOf = id => getPlacement(mapId, id) || automatic.get(placementKey(mapId, id));
+  // Once a card is arranged, save its neighbours too. Otherwise the next
+  // visit would lay them out again below the card that was moved.
+  function keepLayout() {
+    if (!previewMaps.delete(mapId)) return;
+    for (const card of world.children) {
+      const p = placementOf(card.dataset.id);
+      if (!getPlacement(mapId, card.dataset.id)) putPlacement(p);
+    }
+  }
   function draw(id) {
     cancelAnimationFrame(cardFrame); cardFrame = null;
     if (!viewport) {
@@ -152,7 +163,7 @@ const CanvasStage = (() => {
     let bottom = -Infinity;
     for (const it of children) {
       const card = cardFor(it); world.append(card);
-      const p = getPlacement(id, it.id);
+      const p = previewMaps.has(id) ? placementOf(it.id) : getPlacement(id, it.id);
       if (!p) { missing.push([it, card]); continue; }
       positionCard(card,p); sizeCard(card,p);
       bottom = Math.max(bottom, p.y + card.offsetHeight);
@@ -162,7 +173,7 @@ const CanvasStage = (() => {
       const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
       positionCard(card,p); sizeCard(card,p);
       rowH = Math.max(rowH, card.offsetHeight);
-      if (previewMaps.has(id)) automatic.set(card, p);
+      if (previewMaps.has(id)) automatic.set(placementKey(id, it.id), p);
       else putPlacement(p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
@@ -250,7 +261,7 @@ const CanvasStage = (() => {
     }
     if (pointers.size > 2 || pinch) return;
     const card = e.target.closest('.canvas-card');
-    const base = card && (getPlacement(mapId, card.dataset.id) || automatic.get(card));
+    const base = card && (placementOf(card.dataset.id));
     drag = {id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
       resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
@@ -288,6 +299,7 @@ const CanvasStage = (() => {
       else {
         const d = drag; drag = null;
         if (d.card && d.moved && d.current) {
+          keepLayout();
           // A drop must sort above the other cards even if the clock ties or runs behind.
           let at = Date.now();
           for (const card of world.children) {
