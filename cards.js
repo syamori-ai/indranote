@@ -1,4 +1,4 @@
-// Read-only page. All access to app.js starts after init().
+// Card list and editor. All access to app.js starts after init().
 'use strict';
 const Cards = (() => {
   const page = 'cards', batch = 60;
@@ -20,7 +20,7 @@ const Cards = (() => {
   }
 
   function remember() {
-    if (root !== page || !entry) return;
+    if (current || root !== page || !entry) return;
     top = outlineFrame.scrollTop;
     try { sessionStorage.setItem(entry, String(top)); } catch {}
   }
@@ -53,13 +53,248 @@ const Cards = (() => {
       else if (cardVisit === next) CanvasStage.choose(next, 'outline');
     }
   }
+  // Keep the list mounted, but lend its one real editing frame to the dialog.
+  let current = null, background, outside, leaving, deferred = false;
+  const stack = [];
+  const target = () => current;
+  const valid = id => alive(items.get(id)) && !Tasks.inTrash(items.get(id));
   function openCard(id) {
-    const it = items.get(id);
-    if (!alive(it) || Tasks.inTrash(it)) return;
-    if (hasKids(id)) navigate(id);
-    else Tasks.visit(id, navigate);
+    if (!valid(id) || current || leaving) return;
+    remember();
+    background = document.createElement('div');
+    background.id = 'cardBackground';
+    background.className = 'scroll-frame';
+    outlineFrame.before(background);
+    background.append(host);
+    outlineFrame.prepend($('#cardHead'));
+    $('#cardWindow').append(outlineFrame, $('#tb'));
+    $('#cardHead').hidden = $('#cardOverlay').hidden = false;
+    document.body.classList.add('card-open');
+    for (const el of [background, $('header'), $('#side')]) el.inert = true;
+    background.scrollTop = top;
+    setFull(false);
+    setPreview(lsGet('in.cardPreview', true));
+    visit(id);
+  }
+  function flush() {
+    if (focusId && document.activeElement === elOf(focusId)) flushText(focusId);
+    for (const id of Object.keys(textTimers)) act(() => flushText(id));
+  }
+  function finish() {
+    flush();
+    if (pickerOpen) closePicker(false);
+    if (cmd) closeCmd();
+    if (Tasks.picking()) Tasks.closeCalendar();
+    if (StatusMenu.active()) StatusMenu.close();
+    document.activeElement.blur();
+    focusId = homeEditId = draft = null;
+    deferred = false;
+    showTb(false);
+  }
+  function visit(id) {
+    if (!valid(id) || current === id || leaving) return;
+    finish();
+    if (current) stack.push({id:current, top:outlineFrame.scrollTop});
+    current = id;
+    history.pushState({...history.state, cardDepth:stack.length + 1}, '');
+    render();
+    outlineFrame.scrollTop = 0;
+    $('#cardClose').focus({preventScroll:true});
+  }
+  function heading() {
+    const path = $('#cardPath');
+    path.replaceChildren();
+    for (const ancestor of panelPathFor('', current).slice(0, -1)) {
+      if (!ancestor.id) continue;
+      if (path.childNodes.length) path.append(' › ');
+      const b = document.createElement('button');
+      b.textContent = ancestor.title || '（無題）';
+      b.onclick = () => visit(ancestor.id);
+      path.append(b);
+    }
+    path.hidden = !path.childNodes.length;
+    path.scrollLeft = path.scrollWidth;
+    const it = items.get(current);
+    const title = node(it, true);
+    // Calendar roots reached through the path have a fixed date title.
+    if (dateOf(it)) title.querySelector('.t').contentEditable = 'false';
+    $('#cardHeading').replaceChildren(title);
+    $('#cardBack').hidden = !stack.length;
+  }
+  function appendLine() {
+    flush();
+    if (!draft) {
+      draft = blank(newId());
+      draft.parent = current;
+    }
+    focusId = draft.id;
+    focusOff = 0;
+    render();
+    queueReveal();
+  }
+  function close(enter = false) {
+    if (!current || leaving) return;
+    finish();
+    leaving = {enter};
+    history.go(-stack.length - 1);
+  }
+  function restoreList() {
+    const id = current, enter = leaving?.enter;
+    finish();
+    current = leaving = null;
+    stack.length = 0;
+    $('#cardOverlay').hidden = $('#cardHead').hidden = true;
+    $('#cardHeading').replaceChildren();
+    $('#cardOverlay').after($('#cardHead'));
+    background.before(outlineFrame);
+    $('#list').before(host);
+    background.remove();
+    $('#picker').before($('#tb'));
+    document.body.classList.remove('card-open');
+    $('header').inert = $('#side').inert = false;
+    render();
+    background = null;
+    if (enter && valid(id)) {
+      if (hasKids(id)) navigate(id);
+      else Tasks.visit(id, navigate);
+    }
+  }
+  function afterSync() {
+    if (!current) return false;
+    if (!valid(current)) {
+      close();
+      toast('この行は削除されました');
+    } else if (document.activeElement.matches('.t') || cmd || pickerOpen || selectingDue()) {
+      deferred = true;
+    } else {
+      focusId = null;
+      deferred = false;
+      render();
+    }
+    return true;
+  }
+  function setFull(on) {
+    $('#cardWindow').classList.toggle('full', on);
+    $('#cardFull').ariaPressed = String(on);
+  }
+  function setPreview(on) {
+    const b = $('#cardMode');
+    $('#cardWindow').classList.toggle('preview', on);
+    b.innerHTML = on ? '✎<span>エディット</span>' : '☰<span>プレビュー</span>';
+    b.setAttribute('aria-label', (on ? 'エディット' : 'プレビュー') + 'に切り替え');
+  }
+  function initWindow() {
+    const overlay = $('#cardOverlay'), box = $('#cardWindow');
+    $('#cardClose').onclick = () => close();
+    $('#cardEnter').onclick = () => close(true);
+    $('#cardBack').onclick = () => { flush(); history.back(); };
+    $('#cardFull').onclick = () => {
+      setFull(!box.classList.contains('full'));
+      queueReveal();
+    };
+    $('#cardMode').onclick = () => {
+      const edit = document.activeElement.closest('.t');
+      const anchor = edit || [...$('#list').querySelectorAll('.row')].find(r =>
+        r.getBoundingClientRect().bottom > outlineFrame.getBoundingClientRect().top);
+      const y = anchor?.getBoundingClientRect().top;
+      const preview = !box.classList.contains('preview');
+      setPreview(preview);
+      lsSet('in.cardPreview', preview);
+      if (anchor) outlineFrame.scrollTop += anchor.getBoundingClientRect().top - y;
+      if (edit) queueReveal();
+    };
+    overlay.onpointerdown = e => {
+      outside = e.target === overlay ? e.pointerId : null;
+      if (outside != null || e.target.closest('#cardNav')) e.preventDefault();
+    };
+    overlay.onpointerup = e => {
+      if (outside === e.pointerId && document.elementFromPoint(e.clientX, e.clientY) === overlay) close();
+      outside = null;
+    };
+    overlay.onpointercancel = () => { outside = null; };
+    $('#list').addEventListener('click', e => {
+      if (current && e.target === $('#list') && getSelection().isCollapsed) appendLine();
+    });
+    box.addEventListener('focusout', () => setTimeout(() => {
+      if (deferred && current && !leaving) afterSync();
+    }, 150));
+    window.addEventListener('keydown', e => {
+      if (!current) return;
+      const key = e.key.toLowerCase();
+      if (key === 'escape' && !pickerOpen && !cmd && !Tasks.picking() && !StatusMenu.active()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      } else if ((e.metaKey || e.ctrlKey) && (key === 'k' || key === 'z' && !pickerOpen)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (key === 'z' && !e.isComposing) doAction(e.shiftKey ? 'redo' : 'undo');
+      }
+    }, true);
+    for (const event of ['pagehide','visibilitychange']) window.addEventListener(event, () => {
+      if (current) flush();
+    });
+    window.addEventListener('popstate', e => {
+      const depth = e.state?.cardDepth || 0;
+      if (!current) return;
+      if (!depth || leaving) return restoreList();
+      if (depth > stack.length) return;
+      finish();
+      const previous = stack[depth - 1];
+      stack.length = depth - 1;
+      current = previous.id;
+      if (!valid(current)) return close();
+      render();
+      outlineFrame.scrollTop = previous.top;
+    });
+    // A reload should return to the list without leaving extra Back steps.
+    if (root === page && history.state?.cardDepth) history.go(-history.state.cardDepth);
+    initDrag(box);
   }
 
+  // A dot tap navigates. A drag reorders siblings as one undoable operation.
+  function initDrag(box) {
+    let drag;
+    box.addEventListener('pointerdown', e => {
+      if (!e.target.matches('#list .dot') || e.button || !e.isPrimary || box.classList.contains('preview')) return;
+      const row = e.target.closest('.row');
+      if (isDraft(row.dataset.id)) return;
+      e.target.setPointerCapture(e.pointerId);
+      drag = {row, pointer:e.pointerId, y:e.clientY};
+    });
+    box.addEventListener('pointermove', e => {
+      if (drag?.pointer !== e.pointerId || (!drag.moved && Math.abs(e.clientY - drag.y) < 6)) return;
+      drag.moved = true;
+      drag.to?.classList.remove('drop-before','drop-after');
+      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('#list .row');
+      drag.to = null;
+      if (!row || row === drag.row || isDraft(row.dataset.id) ||
+          row.parentElement.parentElement !== drag.row.parentElement.parentElement) return;
+      drag.to = row;
+      drag.after = !!(drag.row.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+      row.classList.add(drag.after ? 'drop-after' : 'drop-before');
+    });
+    box.addEventListener('lostpointercapture', () => {
+      drag?.to?.classList.remove('drop-before','drop-after');
+      drag = null;
+    });
+    box.addEventListener('pointerup', e => {
+      if (drag?.pointer !== e.pointerId || !drag.moved) return;
+      const {row, to} = drag;
+      row.querySelector('.dot').onclick = null;
+      flush();
+      const it = items.get(row.dataset.id);
+      const dest = items.get(to?.dataset.id);
+      if (alive(it) && alive(dest) && it.parent === dest.parent) {
+        const group = siblingsOf(it), index = group.indexOf(dest);
+        group.splice(group.indexOf(it), 1);
+        group.splice(index, 0, it);
+        act(() => renumber(group));
+      }
+      drag = null;
+      render();
+    });
+  }
   function title(it) {
     if (!it.title.trim()) return '（無題）';
     let text = '';
@@ -170,6 +405,7 @@ const Cards = (() => {
     for (const node of existing.values()) node.remove();
   }
   function draw(index, previous, previousTop) {
+    if (current) return;
     host.hidden = root !== page || !$('#login').hidden;
     button.setAttribute('aria-label', host.hidden ? 'カード一覧' : 'カード一覧を閉じる');
     if (host.hidden) {
@@ -183,7 +419,7 @@ const Cards = (() => {
       entry = history.state?.cardEntry || 'in.cards.direct';
       try { top = Number(sessionStorage.getItem(entry)) || 0; } catch { top = 0; }
       if (!top) { grid.replaceChildren(); rows = []; }
-    } else top = previousTop;
+    } else if (!background) top = previousTop;
     if (previous !== page || changed()) refresh(index, top > 0);
     while (grid.childElementCount < rows.length && outlineFrame.scrollHeight < top + outlineFrame.clientHeight)
       append(grid.childElementCount + batch);
@@ -208,6 +444,7 @@ const Cards = (() => {
         outlineFrame.scrollTop = origin.top;
       });
     }
+    initWindow();
     button.onclick = show;
     button.onmousedown = e => e.preventDefault();
     tools.onclick = e => {
@@ -224,7 +461,7 @@ const Cards = (() => {
       remember();
     };
     outlineFrame.addEventListener('scroll', () => {
-      if (root !== page) return;
+      if (current || root !== page) return;
       remember();
       if (!top && pendingOrder) refresh(Tasks.indexRows(), false);
       if (outlineFrame.scrollHeight - top - outlineFrame.clientHeight < 600) append(grid.childElementCount + batch);
@@ -240,5 +477,5 @@ const Cards = (() => {
       grid.children[i]?.focus();
     };
   }
-  return {page, init, draw, restoreView};
+  return {page, init, draw, restoreView, target, visit, heading, appendLine, afterSync};
 })();
