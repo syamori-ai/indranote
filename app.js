@@ -143,8 +143,9 @@ function save(it) {
         refreshDayControls = !existing || root !== parent;
       }
     }
-    const last = kids(it.parent).at(-1);
-    if (last) it.order = String(num(last.order) + 1);
+    const siblings = kids(it.parent);
+    if (siblings.length) it.order = String(draftFirst ? num(siblings[0].order) - 1 : num(siblings.at(-1).order) + 1);
+    draftFirst = false;
     elOf(it.id)?.removeAttribute('data-draft');
     draft = null;
   }
@@ -278,7 +279,7 @@ dayInput.addEventListener('change', () => {
   openDay(day);
 });
 let focusId = null, focusOff = 0;
-let draft = null, clearingList = false;
+let draft = null, draftFirst = false, clearingList = false;
 let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
@@ -423,7 +424,7 @@ function render(keepHomeCaret = true) {
       if (!draft) { draft = blank(newId()); draft.parent = parent; draft.order = '1'; }
       top.push(draft);
     } else if ((card && draft) || (pickerOpen && isDraft(pickFor))) {
-      top.push(draft);
+      if (draftFirst) top.unshift(draft); else top.push(draft);
     } else {
       draft = null;
     }
@@ -899,7 +900,7 @@ function onKey(e, id, t) {
     if (e.key === 'Enter') {
       e.preventDefault();
       flushText(id);
-      if (Cards.target() && caret(t) === editorTitle(t).length) Cards.appendLine();
+      if (Cards.target() && caret(t) === editorTitle(t).length) Cards.addLine(true);
       else focusItem(visibleOrder()[0], 0);
     }
     return;

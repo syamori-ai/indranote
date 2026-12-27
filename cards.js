@@ -54,13 +54,15 @@ const Cards = (() => {
     }
   }
   // Keep the list mounted, but lend its one real editing frame to the dialog.
-  let current = null, background, outside, leaving, deferred = false;
+  let current = null, background, outside, leaving, deferred = false, base = 0;
   const stack = [];
   const target = () => current;
   const valid = id => alive(items.get(id)) && !Tasks.inTrash(items.get(id));
   function openCard(id) {
     if (!valid(id) || current || leaving) return;
     remember();
+    // Forward can leave the list on an entry that once held a card.
+    base = history.state?.cardDepth || 0;
     background = document.createElement('div');
     background.id = 'cardBackground';
     background.className = 'scroll-frame';
@@ -88,6 +90,7 @@ const Cards = (() => {
     if (StatusMenu.active()) StatusMenu.close();
     document.activeElement.blur();
     focusId = homeEditId = draft = null;
+    draftFirst = false;
     deferred = false;
     showTb(false);
   }
@@ -96,7 +99,7 @@ const Cards = (() => {
     finish();
     if (current) stack.push({id:current, top:outlineFrame.scrollTop});
     current = id;
-    history.pushState({...history.state, cardDepth:stack.length + 1}, '');
+    history.pushState({...history.state, cardDepth:base + stack.length + 1}, '');
     render();
     outlineFrame.scrollTop = 0;
     $('#cardClose').focus({preventScroll:true});
@@ -121,8 +124,9 @@ const Cards = (() => {
     $('#cardHeading').replaceChildren(title);
     $('#cardBack').hidden = !stack.length;
   }
-  function appendLine() {
+  function addLine(first = false) {
     flush();
+    draftFirst = first;
     if (!draft) {
       draft = blank(newId());
       draft.parent = current;
@@ -213,13 +217,14 @@ const Cards = (() => {
     };
     overlay.onpointercancel = () => { outside = null; };
     $('#list').addEventListener('click', e => {
-      if (current && e.target === $('#list') && getSelection().isCollapsed) appendLine();
+      if (current && e.target === $('#list') && getSelection().isCollapsed) addLine();
     });
     box.addEventListener('focusout', () => setTimeout(() => {
       if (deferred && current && !leaving) afterSync();
     }, 150));
     window.addEventListener('keydown', e => {
-      if (!current) return;
+      // Escape also cancels a Japanese conversion.
+      if (!current || e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
       if (key === 'escape' && !pickerOpen && !cmd && !Tasks.picking() && !StatusMenu.active()) {
         e.preventDefault();
@@ -228,16 +233,16 @@ const Cards = (() => {
       } else if ((e.metaKey || e.ctrlKey) && (key === 'k' || key === 'z' && !pickerOpen)) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (key === 'z' && !e.isComposing) doAction(e.shiftKey ? 'redo' : 'undo');
+        if (key === 'z') doAction(e.shiftKey ? 'redo' : 'undo');
       }
     }, true);
     for (const event of ['pagehide','visibilitychange']) window.addEventListener(event, () => {
       if (current) flush();
     });
     window.addEventListener('popstate', e => {
-      const depth = e.state?.cardDepth || 0;
+      const depth = (e.state?.cardDepth || 0) - base;
       if (!current) return;
-      if (!depth || leaving) return restoreList();
+      if (depth <= 0 || leaving) return restoreList();
       if (depth > stack.length) return;
       finish();
       const previous = stack[depth - 1];
@@ -477,5 +482,5 @@ const Cards = (() => {
       grid.children[i]?.focus();
     };
   }
-  return {page, init, draw, restoreView, target, visit, heading, appendLine, afterSync};
+  return {page, init, draw, restoreView, target, visit, heading, addLine, afterSync};
 })();
