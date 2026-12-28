@@ -23,7 +23,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 let toastTimer = 0;
 function toast(msg, actLabel, act) {
   const t = $('#toast'); t.textContent = msg;
-  if (actLabel) { const b = document.createElement('button'); b.textContent = actLabel; b.style.cssText = 'margin-left:10px;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 8px'; onOutlineClick(b, () => { t.style.display = 'none'; act(); }); t.appendChild(b); }
+  if (actLabel) { const b = document.createElement('button'); b.textContent = actLabel; b.style.cssText = 'margin-left:10px;background:none;border:1px solid var(--on-toast);color:var(--on-toast);border-radius:6px;padding:2px 8px'; onOutlineClick(b, () => { t.style.display = 'none'; act(); }); t.appendChild(b); }
   t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 5000);
 }
 
