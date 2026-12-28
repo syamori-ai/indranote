@@ -541,9 +541,9 @@ function render(keepHomeCaret = true) {
   if (root && !listPage) {
     const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
     const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
-    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = plainTitle(q.title) || '（無題）'; cr.appendChild(a); }
+    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = linkLabel(q.title); cr.appendChild(a); }
   }
-  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (plainTitle(items.get(root).title) || '（無題）') : 'INDRANOTE');
+  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? linkLabel(items.get(root).title) : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root, index.children);
   SideEditor.draw();
   if (card) Cards.heading();
@@ -898,6 +898,16 @@ function plainTitle(text) {
   if (!/^(?:#|>|---)|\*\*/.test(text)) return text;
   return parseTitle(text).parts.map(p => p.raw).join('');
 }
+// The name of a row seen from elsewhere (links, headers, breadcrumbs). Lines drawn on the canvas
+// leave links at the end of a title: drop those, and never show a raw ID for the others.
+const TAIL_LINKS = /(?:\s*\[\[I-[A-Za-z0-9-]+\]\])+\s*$/;
+function linkLabel(title) {
+  const short = text => { const s = text.replace(TAIL_LINKS, ''); return s.trim() ? s : text; };
+  return short(plainTitle(title || '')).replace(REF, (_, a, b) => {
+    const ref = items.get(a || b);
+    return alive(ref) ? short(plainTitle(ref.title)).replace(REF, '…') || '（無題）' : '（削除済み）';
+  }) || '（無題）';
+}
 const sourceOffsets = new WeakMap();
 function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
   delete t.dataset.painted;
@@ -922,7 +932,7 @@ function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
       if (urls) bindWebLink(sp, raw);
     } else {
       const ref = items.get(id);
-      sp.textContent = alive(ref) ? (plainTitle(ref.title) || '（無題）') : '（削除済み）';
+      sp.textContent = alive(ref) ? linkLabel(ref.title) : '（削除済み）';
       if (refs) onOutlineClick(sp, () => {
         if (!alive(items.get(id))) return;
         SideEditor.visit(id);
@@ -1044,7 +1054,7 @@ function onText(id, t) { // text edits: no re-render (keeps Japanese input intac
   if (creating?.id === id) flushText(id, t);
   if (SideEditor.active()) {
     CanvasStage.preview(id, editorTitle(t));
-    if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = plainTitle(editorTitle(t)) || '（無題）';
+    if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = linkLabel(editorTitle(t));
   }
   if (homeEditId !== id) finishHomeEdit(homeEditId);
   const it = editableItem(id);

@@ -63,7 +63,7 @@ const CanvasStage = (() => {
   function titleText(it) {
     return (it.title.trim() ? plainTitle(it.title) : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
       const ref = items.get(a || b);
-      return alive(ref) ? (plainTitle(ref.title) || '（無題）') : '（削除済み）';
+      return alive(ref) ? linkLabel(ref.title) : '（削除済み）';
     });
   }
   // Derived only from the currently visible rows. Keep source offsets intact.
@@ -121,7 +121,7 @@ const CanvasStage = (() => {
     const changes = [];
     if (removing) {
       for (const [it,other] of [[from,to],[to,from]]) {
-        const label = cardTitle(other).replace(/\[\[(I-[\w-]+)\]\]|\(\((I-[\w-]+)\)\)/g, '$1$2');
+        const label = linkLabel(other.title);
         const title = rewrite(it.title, links(it.title), id => id === other.id, label);
         if (title !== it.title) changes.push([it,title]);
       }
@@ -168,7 +168,9 @@ const CanvasStage = (() => {
     edge.path.classList.add('chosen');
     removeButton.hidden = false;
     removeButton.style.left = clamp(p.x-45, 0, viewport.clientWidth-removeButton.offsetWidth)+'px';
-    removeButton.style.top = clamp(p.y-54, 0, viewport.clientHeight-removeButton.offsetHeight)+'px';
+    // Never open under the finger: the click of the same tap would remove the line.
+    removeButton.style.top = (p.y < 60 ? p.y+18 : p.y-54)+'px';
+    suppressClick = true;
   }
   function drawLines() {
     deselect();
