@@ -24,7 +24,8 @@ header button{flex:none;min-width:40px;height:40px;white-space:nowrap;color:var(
 #crumbs a{color:var(--acc);text-decoration:none}
 #sync{flex:none;white-space:nowrap;font-size:12px;color:var(--sub)}
 #sync[role="img"]{width:16px;text-align:center;color:var(--acc)}
-#btnBack{font-size:20px;border:0;background:none}
+#btnForward:disabled{opacity:.35;cursor:default}
+#btnBack,#btnForward{font-size:20px;border:0;background:none}
 header [hidden]{display:none}
 @media(max-width:420px){
   header{gap:2px;padding-inline:3px}
@@ -130,6 +131,11 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 .canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:#fff;border:1px solid #ddd;border-radius:9px;box-shadow:0 1px 4px #0000000b;cursor:grab;overflow:hidden}
 .canvas-title{line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .canvas-meta{display:flex;flex-wrap:wrap;gap:3px 7px;color:var(--sub);font-size:11px;line-height:1.2;padding-right:8px;flex:none}
+.canvas-count{display:flex;flex:auto;white-space:nowrap}
+.canvas-inline{width:0;flex:1;overflow:hidden;text-overflow:ellipsis}
+.canvas-children{flex:none;font-size:11px;line-height:14px;color:var(--sub)}
+.canvas-rest{float:right;margin:0 14px 0 4px}
+.canvas-children>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .canvas-meta:empty{display:none}
 .canvas-mark{color:var(--acc);font-weight:700}.canvas-due{color:#b05a2f}
 .canvas-strike{text-decoration:line-through;color:#999}
@@ -300,7 +306,7 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #memoTask[aria-pressed=true]{background:var(--acc);color:white}
 #memoTask[aria-pressed=true]::before{content:"✓ "}
 body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(safe-area-inset-bottom))}
-.row>.t.clipped:not(:focus){max-height:calc(3lh + 2px);overflow:clip}
+.row>.t.clipped:not(:focus){max-height:calc(3lh + 8px);overflow:clip}
 .titleToggle{display:block;margin-left:40px;min-width:44px;min-height:44px;border:0;background:none;color:var(--acc);font-size:13px;cursor:pointer;touch-action:pan-y}
 #tasks .taskIcon,#tasks .taskProgress{min-width:44px;min-height:44px;padding:0 2px}
 #tasks .taskProgress{font-size:13px;overflow-wrap:anywhere;max-width:64px}
@@ -353,7 +359,14 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 #cardHeading :is(.dot,.tog),#cardWindow .editing-title :is([data-a="in"],[data-a="out"],[data-a="up"],[data-a="down"],[data-a="del"]){display:none}
 #cardWindow.preview :is(.dot,.tog:not(.folded)){display:none}
 #cardWindow.preview .ch{margin-left:10px;border:0}
-#cardWindow.preview .row{padding-block:3px}
+/* Keep the extra six pixels inside the text hit target. */
+:is(.row,.sheet-row)>.t{padding-block:4px;min-height:34px}
+:is(.row,.sheet-row)>:is(.tog,.dot){margin-top:3px}
+:is(.row,.sheet-row)>.box{margin-top:7px}
+:is(.row,.sheet-row)>:is(.mk,.el){margin-top:6px}
+:is(.row,.sheet-row)>.due{margin-top:7px}
+.row:has(>.t[data-format=large])>:is(.tog,.dot,.box){transform:translateY(4px)}
+.row:has(>.t[data-format=small])>:is(.tog,.dot,.box){transform:translateY(1px)}
 #cardWindow .t{min-width:0;overflow-wrap:anywhere}
 @media(max-width:500px){
   #cardWindow .row.has-mk:not(.done):has(.due:not([hidden]),.el:not([hidden]),.resource){
@@ -395,7 +408,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
   </section>
 </div>
 <div id="cardHead" hidden><div id="cardPath"></div><div id="cardHeading"></div></div>
-<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="10" height="7" rx="1"/><rect x="16" y="4" width="5" height="12" rx="1"/><rect x="3" y="14" width="10" height="6" rx="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
+<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="10" height="7" rx="1"/><rect x="16" y="4" width="5" height="12" rx="1"/><rect x="3" y="14" width="10" height="6" rx="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
 <div class="scroll-frame" id="outlineFrame">
 <div id="viewBar" hidden>
 <div id="crumbs"></div>
@@ -486,14 +499,14 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=36"></script>
-<script src="pins.js?v=36"></script>
-<script src="sheet.js?v=36"></script>
-<script src="tasks.js?v=36"></script>
-<script src="search.js?v=36"></script>
-<script src="memo.js?v=36"></script>
-<script src="status.js?v=36"></script>
-<script src="cards.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="canvas.js?v=37"></script>
+<script src="pins.js?v=37"></script>
+<script src="sheet.js?v=37"></script>
+<script src="tasks.js?v=37"></script>
+<script src="search.js?v=37"></script>
+<script src="memo.js?v=37"></script>
+<script src="status.js?v=37"></script>
+<script src="cards.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

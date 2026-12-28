@@ -160,7 +160,10 @@ const CardSheet = (() => {
 function enterOutline(id, mode = 'outline') {
   if (id) CanvasStage.choose(id, mode);
   if (id === root) {
-    replaceRoot(id, [...trail, root]);
+    // Same URL, different view. Keep both entries traversable.
+    history.replaceState({...history.state, viewMode:'canvas'}, '');
+    trail = [...trail, root];
+    pushPage({indranoteTrail:trail, viewMode:mode}, id);
     render();
   } else location.hash = encodeURIComponent(id);
 }

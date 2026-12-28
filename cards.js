@@ -29,7 +29,7 @@ const Cards = (() => {
     trail = [...trail, root];
     const state = {indranoteTrail:trail, cardVisit:id};
     if (id === page) state.cardEntry = 'in.cards.' + newId();
-    history.pushState(state, '', '#' + encodeURIComponent(id));
+    pushPage(state, id);
     root = id;
     if (id && id !== page) CanvasStage.choose(id, 'outline');
     render();
@@ -99,6 +99,7 @@ const Cards = (() => {
     finish();
     if (current) stack.push({id:current, top:outlineFrame.scrollTop});
     current = id;
+    clearForward();
     history.pushState({...history.state, cardDepth:base + stack.length + 1}, '');
     render();
     outlineFrame.scrollTop = 0;
@@ -442,7 +443,7 @@ const Cards = (() => {
     controls();
     // A reload between visits clears the panel's in-memory return stack.
     const origin = history.state?.cardOrigin;
-    if (origin?.id === root && origin.canvas) {
+    if (origin?.id === root && origin.canvas && !history.state.viewMode) {
       CanvasStage.choose(root, 'canvas');
       if (origin.panel != null) queueMicrotask(() => {
         if (root !== origin.id || !CardSheet.wide.matches || SideEditor.active()) return;

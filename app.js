@@ -221,9 +221,58 @@ function hashRoot() {
 let root = hashRoot();
 // Keep only app page IDs. Replacing a virtual date must not add a back step.
 let trail = history.state?.indranoteTrail ?? [];
-const back = $('#btnBack');
+const back = $('#btnBack'), forward = $('#btnForward');
+// A fresh direct visit starts its own history even in a reused tab.
+let navIndex = history.state?.navIndex ?? trail.length;
+let navEnd = navIndex;
+try {
+  if (history.state?.navIndex != null) navEnd = Math.max(navIndex, Number(sessionStorage.getItem('in.navEnd')) || 0);
+  else sessionStorage.setItem('in.navEnd', String(navEnd));
+} catch {}
+function updateForward() {
+  forward.hidden = back.hidden || !CardSheet.wide.matches;
+  forward.disabled = navIndex >= navEnd;
+}
+CardSheet.wide.addEventListener('change', updateForward);
+function clearForward() {
+  navEnd = navIndex;
+  try { sessionStorage.setItem('in.navEnd', String(navEnd)); } catch {}
+  updateForward();
+}
+function newEntry() {
+  navIndex++;
+  clearForward();
+  return navIndex;
+}
+function pushPage(state, id) {
+  history.pushState({...state, navIndex:newEntry()}, '', '#' + encodeURIComponent(id));
+}
+function finishNavigationEdit() {
+  if (focusId) flushText(focusId);
+  for (const id of Object.keys(textTimers)) flushText(id);
+  document.activeElement?.blur();
+}
+forward.onclick = () => {
+  finishNavigationEdit();
+  history.forward();
+};
+window.addEventListener('popstate', e => {
+  if (e.state?.navIndex == null) return; // new hash entries are numbered on hashchange
+  finishNavigationEdit();
+  if (hashRoot() !== root) SideEditor.rememberPanel();
+  const samePage = hashRoot() === root && navIndex !== e.state.navIndex;
+  navIndex = e.state.navIndex;
+  updateForward();
+  if (samePage && e.state.viewMode && !e.state.searchVisit && !e.state.searchOrigin) {
+    trail = e.state.indranoteTrail;
+    CanvasStage.choose(root, e.state.viewMode);
+    focusId = homeEditId = null;
+    render();
+  }
+});
 back.onclick = () => {
-  if (history.state?.searchVisit || history.state?.cardVisit === root) return history.back();
+  finishNavigationEdit();
+  if (navIndex > 0) return history.back();
   SideEditor.finish();
   homeEditId = focusId = null;
   replaceRoot(trail.length ? trail.at(-1) : items.get(root)?.parent || '', trail.slice(0, -1));
@@ -233,7 +282,7 @@ back.onclick = () => {
 function replaceRoot(id, previous = trail) {
   trail = previous;
   root = id;
-  history.replaceState({...history.state, indranoteTrail: trail}, '', '#' + encodeURIComponent(id));
+  history.replaceState({...history.state, navIndex, indranoteTrail: trail}, '', '#' + encodeURIComponent(id));
 }
 function openDay(day) {
   location.hash = encodeURIComponent(findDay(day)?.id || dayId(day));
@@ -253,7 +302,8 @@ function updateViewBar(virtual, canvasMode) {
   CanvasStage.controls(root === Tasks.page || root === Cards.page ? '' : root, canvasMode, virtual);
   const signedOut = !$('#login').hidden;
   back.hidden = dayToday.hidden = signedOut;
-  back.disabled = !root && !trail.length;
+  back.disabled = !root && !trail.length && !navIndex;
+  updateForward();
   $('#viewBar').hidden = signedOut || !root || root === Tasks.page || root === Cards.page;
   const day = dateFromId(root) || dateOf(items.get(root));
   const current = today();
@@ -320,7 +370,7 @@ const TitleFold = (() => {
     for (const t of pending) {
       if (!t.isConnected || t === document.activeElement) continue;
       const button = t.parentElement.nextElementSibling;
-      const content = t.scrollHeight - 2;
+      const content = t.scrollHeight - 8;
       if (!button?.matches('.titleToggle') && content <= 28) continue;
       const height = parseFloat(getComputedStyle(t).lineHeight);
       const long = content > height * 4.5;
@@ -328,7 +378,7 @@ const TitleFold = (() => {
       const clipped = long && !opened.has(t.dataset.id);
       const hidden = [];
       if (clipped) {
-        const bottom = t.getBoundingClientRect().top + 3 * height;
+        const bottom = t.getBoundingClientRect().top + 4 + 3 * height;
         for (const link of t.querySelectorAll('[tabindex]')) {
           if (link.getBoundingClientRect().top >= bottom) hidden.push(link);
         }
@@ -404,7 +454,10 @@ function render(keepHomeCaret = true) {
   // Text typed within the last 400ms is newer than the item: keep it before the old rows are removed.
   for (const id of Object.keys(textTimers)) act(() => flushText(id));
   const virtualDay = !alive(items.get(root)) && dateFromId(root);
-  if (!listPage && root && !virtualDay && !alive(items.get(root))) root = '';
+  if (!listPage && root && !virtualDay && !alive(items.get(root))) {
+    if (items.get(root)?.deletedAt) replaceRoot('');
+    else root = '';
+  }
   const canvasMode = !listPage && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
   SideEditor.prepare(canvasMode ? root : null);
   const panel = SideEditor.active(), parent = SideEditor.target();
@@ -444,7 +497,7 @@ function render(keepHomeCaret = true) {
     for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = plainTitle(q.title) || '（無題）'; cr.appendChild(a); }
   }
   $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? (plainTitle(items.get(root).title) || '（無題）') : 'INDRANOTE');
-  if (canvasMode) CanvasStage.draw(root);
+  if (canvasMode) CanvasStage.draw(root, index.children);
   SideEditor.draw();
   if (card) Cards.heading();
   TitleFold.measure();
@@ -1391,12 +1444,16 @@ for (const b of document.querySelectorAll('#tb button')) {
 function countDesc(id) { let n = 0; for (const c of kids(id)) n += 1 + countDesc(c.id); return n; }
 function trashTree(id) { for (const c of kids(id)) trashTree(c.id); const it = items.get(id); touch(it); it.deletedAt = nowIso(); save(it); }
 window.addEventListener('hashchange', () => {
+  finishNavigationEdit();
+  if (!history.state?.indranoteTrail) newEntry();
   homeEditId = null;
   SideEditor.finish();
   const next = hashRoot();
   // Browser back/forward restores the trail saved on that entry.
   Search.restoreView();
   Cards.restoreView(next);
+  if (next && history.state?.viewMode) CanvasStage.choose(next, history.state.viewMode);
+  SideEditor.restoreMap(next);
   replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
   focusId = null; render();
 });
