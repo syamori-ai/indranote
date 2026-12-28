@@ -357,7 +357,7 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #searchResults button *{pointer-events:none}
 #searchMore{width:100%}
 #memo{position:absolute;z-index:9;left:calc(var(--side) + 70px);right:calc(var(--panel,0px) + 70px);margin:auto;max-width:480px;bottom:calc(14px + env(safe-area-inset-bottom));padding:11px 14px;background:var(--surface);border:1px solid var(--line);border-radius:24px;box-shadow:0 2px 10px var(--floating-shadow);cursor:text}
-#memoInput{display:block;width:100%;font-family:inherit;font-size:16px;line-height:24px;padding:0;border:none;resize:none;outline:none;max-height:24px;overflow:hidden}
+#memoInput{display:block;width:100%;background:transparent;font-family:inherit;font-size:16px;line-height:24px;padding:0;border:none;resize:none;outline:none;max-height:24px;overflow:hidden}
 #memo:not(.writing) div,body:has(#memo.writing) :is(#searchButton,#cardsButton){display:none}
 #memo.writing{left:calc(var(--side) + 8px);right:calc(var(--panel,0px) + 8px);bottom:max(4px,env(safe-area-inset-bottom));border-color:var(--acc);border-radius:16px;padding-bottom:5px}
 #memo.writing textarea{max-height:120px;overflow:auto}
@@ -561,15 +561,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=40"></script>
-<script src="pins.js?v=40"></script>
-<script src="sheet.js?v=40"></script>
-<script src="tasks.js?v=40"></script>
-<script src="tags.js?v=40"></script>
-<script src="search.js?v=40"></script>
-<script src="memo.js?v=40"></script>
-<script src="status.js?v=40"></script>
-<script src="cards.js?v=40"></script>
-<script src="app.js?v=40"></script>
+<script src="canvas.js?v=41"></script>
+<script src="pins.js?v=41"></script>
+<script src="sheet.js?v=41"></script>
+<script src="tasks.js?v=41"></script>
+<script src="tags.js?v=41"></script>
+<script src="search.js?v=41"></script>
+<script src="memo.js?v=41"></script>
+<script src="status.js?v=41"></script>
+<script src="cards.js?v=41"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>
