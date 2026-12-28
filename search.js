@@ -13,7 +13,7 @@ const Search = (() => {
   function title(it) {
     return plainTitle(it.title).replace(REF, (_, link, embed) => {
       const other = items.get(link || embed);
-      return alive(other) ? plainTitle(other.title) || '（無題）' : '（削除済み）';
+      return alive(other) ? linkLabel(other.title) : '（削除済み）';
     });
   }
   function path(it) {

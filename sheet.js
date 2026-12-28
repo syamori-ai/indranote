@@ -287,7 +287,7 @@ const SideEditor = (() => {
     for (const ancestor of panelPathFor(current.map, current.id)) {
       if (crumbs.childNodes.length) crumbs.append(' › ');
       const b = document.createElement('button');
-      b.textContent = plainTitle(ancestor.title) || '（無題）';
+      b.textContent = linkLabel(ancestor.title);
       b.onclick = () => visit(ancestor.id);
       crumbs.append(b);
     }

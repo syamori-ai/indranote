@@ -100,7 +100,7 @@ const Pins = (() => {
   function leaveRow() { // otherwise the next redraw would put the caret back into the row behind the sidebar
     setTimeout(() => { if (!document.activeElement?.classList.contains('t')) focusId = null; }, 0);
   }
-  const plain = text => plainTitle(text || '').replace(REF, (m, a, b) => { const it = items.get(a || b); return alive(it) ? plainTitle(it.title) || '（無題）' : '（削除済み）'; }).replace(/\s+/g, ' ').trim() || '（無題）';
+  const plain = text => plainTitle(text || '').replace(REF, (m, a, b) => { const it = items.get(a || b); return alive(it) ? linkLabel(it.title) : '（削除済み）'; }).replace(/\s+/g, ' ').trim() || '（無題）';
   function where(it) {
     const path = []; let p = items.get(it.parent);
     while (p && path.length < 20) { path.unshift(plain(p.title)); p = items.get(p.parent); }

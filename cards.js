@@ -125,7 +125,7 @@ const Cards = (() => {
       if (!ancestor.id) continue;
       if (path.childNodes.length) path.append(' › ');
       const b = document.createElement('button');
-      b.textContent = plainTitle(ancestor.title) || '（無題）';
+      b.textContent = linkLabel(ancestor.title);
       b.onclick = () => visit(ancestor.id);
       path.append(b);
     }
@@ -326,7 +326,7 @@ const Cards = (() => {
     for (const {kind, raw, id} of parseTitle(it.title).parts) {
       if (id) {
         const ref = items.get(id);
-        text += alive(ref) ? plainTitle(ref.title) || '（無題）' : '（削除済み）';
+        text += alive(ref) ? linkLabel(ref.title) : '（削除済み）';
       } else text += kind === 'web' ? webLabel(raw) : raw;
     }
     return text;
