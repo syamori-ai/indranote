@@ -25,7 +25,10 @@ const CanvasStage = (() => {
     // A sync must never tear down an active contenteditable (including IME).
     const panel = SideEditor.active();
     const missing = panel && SideEditor.target() && !alive(items.get(SideEditor.target()));
-    if (!missing && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) return;
+    if (!missing && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) {
+      if (panel) scheduleCards();
+      return;
+    }
     if (panel) focusId = null;
     render();
   }
@@ -39,8 +42,9 @@ const CanvasStage = (() => {
     if (!viewport || viewport.hidden) return;
     viewport.style.top = document.querySelector('#viewBar').getBoundingClientRect().bottom + 'px';
   }
-  function visibleChildren(id) {
-    return kids(id).filter(it => it.title.trim() || hasKids(it.id));
+  function visibleChildren(id, index = Tasks.indexRows().children, edit) {
+    return (index.get(id) || []).map(it => it.id === edit?.id ? edit : it)
+      .filter(it => it.title.trim() || index.has(it.id));
   }
   function titleText(it) {
     return (it.title.trim() ? plainTitle(it.title) : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
@@ -52,8 +56,34 @@ const CanvasStage = (() => {
     card.style.width = (p.w ?? WIDTH) + 'px';
     card.style.height = p.h == null ? '' : p.h + 'px';
     const tx = card.querySelector('.canvas-title');
+    card.querySelector('.canvas-children')?.remove();
+    const inline = card.querySelector('.canvas-inline');
+    if (inline) inline.hidden = false;
     tx.textContent = card._text;
     card.classList.toggle('canvas-sized', p.h != null);
+    if (p.h != null && inline && !card.classList.contains('divider')) {
+      const available = tx.clientHeight;
+      tx.style.flex = 'none';
+      const lines = Math.min(3, inline.children.length, Math.floor((available - tx.scrollHeight - 2) / 14));
+      tx.style.flex = '';
+      if (lines > 0) {
+        inline.hidden = true;
+        const list = document.createElement('div');
+        list.className = 'canvas-children';
+        for (let i = 0; i < lines; i++) {
+          const line = document.createElement('div');
+          line.append(inline.children[i].cloneNode(true));
+          if (i === lines - 1 && inline.children.length > lines) {
+            const rest = document.createElement('span');
+            rest.className = 'canvas-rest';
+            rest.textContent = 'ほか' + (inline.children.length - lines) + '件';
+            line.prepend(rest);
+          }
+          list.append(line);
+        }
+        card.querySelector('.canvas-meta').after(list);
+      }
+    }
     if (p.h != null && tx.scrollHeight > tx.clientHeight) {
       const chars = Array.from(card._text);
       let lo = 0, hi = chars.length;
@@ -68,14 +98,14 @@ const CanvasStage = (() => {
   function positionCard(card, p) {
     card.style.left = p.x + 'px'; card.style.top = p.y + 'px';
   }
-  function cardFor(it) {
+  function cardFor(it, index) {
     const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
     c.setAttribute('role', 'button'); c.tabIndex = 0;
     c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CardSheet.open(mapId, c); } });
-    fillCard(c, it, visibleChildren(it.id).length);
+    fillCard(c, it, visibleChildren(it.id, index));
     return c;
   }
-  function fillCard(c, it, count) {
+  function fillCard(c, it, children) {
     showColor(c, it);
     c.classList.toggle('divider', divider(it.title));
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
@@ -85,7 +115,23 @@ const CanvasStage = (() => {
       m.textContent = (s === 'done' ? '☑ ' : s === 'cancel' ? '× ' : '□ ') + label; meta.append(m);
     }
     if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
-    if (count) { const k = document.createElement('span'); k.textContent = '子' + count; meta.append(k); }
+    if (children.length) {
+      const count = document.createElement('span');
+      count.className = 'canvas-count';
+      count.textContent = '子' + children.length;
+      const inline = document.createElement('span');
+      inline.className = 'canvas-inline';
+      for (const child of children) {
+        if (!child.title.trim() || divider(child.title)) continue;
+        const name = document.createElement('span');
+        name.textContent = titleText(child).replace(/\s+/g, ' ').trim();
+        if (!name.textContent) continue;
+        if (['done','cancel'].includes(state(child))) name.className = 'canvas-strike';
+        inline.append(inline.childElementCount ? '・' : '　', name);
+      }
+      count.append(inline);
+      meta.append(count);
+    }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
     c._text = titleText(it); c.setAttribute('aria-label', c._text || '区切り線');
@@ -99,11 +145,12 @@ const CanvasStage = (() => {
     for (const card of world.children) {
       const it = items.get(card.dataset.id);
       if (it.id !== id && it.id !== edit.parent) continue;
-      let count = visibleChildren(it.id).length;
-      if (it.id === edit.parent && !hasKids(id)) {
-        count += Number(!!title.trim()) - Number(!!edit.title.trim());
+      const changed = {...edit, title};
+      const children = visibleChildren(it.id, undefined, changed);
+      if (it.id === edit.parent && isDraft(id) && title.trim()) {
+        if (draftFirst) children.unshift(changed); else children.push(changed);
       }
-      fillCard(card, it.id === id ? {...it, title} : it, count);
+      fillCard(card, it.id === id ? changed : it, children);
       sizeCard(card, placementOf(it.id));
     }
   }
@@ -117,6 +164,8 @@ const CanvasStage = (() => {
       if (!mapId || !SideEditor.active()) return;
       if (pointers.size) { scheduleCards(); return; }
       draw(mapId);
+      const active = document.activeElement;
+      if (active?.matches('.t[data-id]') && !active.dataset.painted) preview(active.dataset.id, editorTitle(active));
       markCard(mapId, SideEditor.target());
     });
   }
@@ -128,20 +177,18 @@ const CanvasStage = (() => {
     cards.forEach((card, i) => { card.style.zIndex = i + 1; });
   }
   // Navigation alone must not enqueue newly calculated placements.
-  const previewMaps = new Set();
   // Those positions stay put when rows are added or removed around them.
   const automatic = new Map();
   const placementOf = id => getPlacement(mapId, id) || automatic.get(placementKey(mapId, id));
   // Once a card is arranged, save its neighbours too. Otherwise the next
   // visit would lay them out again below the card that was moved.
   function keepLayout() {
-    if (!previewMaps.delete(mapId)) return;
     for (const card of world.children) {
       const p = placementOf(card.dataset.id);
       if (!getPlacement(mapId, card.dataset.id)) putPlacement(p);
     }
   }
-  function draw(id) {
+  function draw(id, index = Tasks.indexRows().children) {
     cancelAnimationFrame(cardFrame); cardFrame = null;
     if (!viewport) {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
@@ -156,25 +203,33 @@ const CanvasStage = (() => {
       : {x:12, y:12, scale:zoom(Math.min(1, (viewport.clientWidth - 24) / (WIDTH * 2 + GAP)))};
     apply(); remember();
     world.replaceChildren();
-    const children = visibleChildren(id);
+    const children = visibleChildren(id, index);
     const empty = document.querySelector('#canvasEmpty');
     empty.hidden = children.length !== 0;
-    const missing = [];
+    const missing = [], placed = [];
     let bottom = -Infinity;
     for (const it of children) {
-      const card = cardFor(it); world.append(card);
-      const p = previewMaps.has(id) ? placementOf(it.id) : getPlacement(id, it.id);
-      if (!p) { missing.push([it, card]); continue; }
+      const card = cardFor(it, index); world.append(card);
+      const p = placementOf(it.id);
+      if (!p) {
+        sizeCard(card, {});
+        missing.push([it, card]);
+        continue;
+      }
       positionCard(card,p); sizeCard(card,p);
+      placed.push([card, p]);
+    }
+    // Read natural heights together before writing automatic positions.
+    const heights = missing.map(([, card]) => card.offsetHeight);
+    for (const [card, p] of placed) {
       bottom = Math.max(bottom, p.y + card.offsetHeight);
     }
     let y = Number.isFinite(bottom) ? bottom + GAP : 0, rowH = 0;
     missing.forEach(([it, card], i) => {
       const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
-      positionCard(card,p); sizeCard(card,p);
-      rowH = Math.max(rowH, card.offsetHeight);
-      if (previewMaps.has(id)) automatic.set(placementKey(id, it.id), p);
-      else putPlacement(p);
+      positionCard(card,p);
+      rowH = Math.max(rowH, heights[i]);
+      automatic.set(placementKey(id, it.id), p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
     stackCards();
@@ -202,7 +257,8 @@ const CanvasStage = (() => {
         if (cmd) closeCmd();
         a?.blur(); focusId = null; showTb(false);
       }
-      previewMaps.delete(id);
+      // A previous visit to Search or Cards may have remembered an older mode.
+      history.replaceState({...history.state, viewMode:next}, '');
       choose(id, next); render();
     };
   }
@@ -245,9 +301,7 @@ const CanvasStage = (() => {
         !visibleChildren(mapId).some(it => it.id === hit.id)) return;
     view = hit.view;
     remember();
-    previewMaps.add(mapId);
     const canvas = visibleChildren(hit.id).length > 0;
-    if (canvas) previewMaps.add(hit.id);
     SideEditor.enterCard(mapId, hit.id, hit.panel, canvas ? 'canvas' : 'outline');
   }
   function down(e) {

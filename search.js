@@ -163,7 +163,7 @@ const Search = (() => {
         history.replaceState({...history.state, searchOrigin:{id:root, canvas, top}}, '');
       }
       trail = [...trail, root];
-      history.pushState({indranoteTrail:trail, searchVisit:true}, '', '#' + encodeURIComponent(parent));
+      pushPage({indranoteTrail:trail, searchVisit:true}, parent);
       root = parent;
       if (root) CanvasStage.choose(root,'outline');
       render();
