@@ -188,6 +188,7 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 #dayInput::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
 #canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--canvas);user-select:none;-webkit-user-select:none;--handle:44px;--grip:12px}
 #canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
+.canvas-preview{position:absolute;width:200px;height:64px;border:2px dashed var(--acc);border-radius:8px;opacity:.55;pointer-events:none}
 #canvasEmpty{position:absolute;inset:32px 20px auto;color:var(--sub);text-align:center;font-size:14px;pointer-events:none}
 .canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:0 1px 4px var(--card-shadow);cursor:grab;overflow:hidden}
 .canvas-title{line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -363,6 +364,8 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #memo.writing textarea{max-height:120px;overflow:auto}
 #memo.writing>div:not(#tagMenu){display:flex;justify-content:space-between;margin-top:4px}
 #memo button{font:inherit;font-size:14px;background:var(--surface);color:var(--acc);border:0;border-radius:12px;min-height:38px;cursor:pointer}
+#memoTask[hidden]{display:none}
+#memoClose{margin-left:auto}
 #memoTask::before{content:"□ "}
 #memoTask[aria-pressed=true]{background:var(--acc);color:var(--on-accent)}
 #memoTask[aria-pressed=true]::before{content:"✓ "}
@@ -498,7 +501,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 <main id="list"></main>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 </div>
-<div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。アウトラインで行を書くと、ここに出ます</div></div>
+<div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。何もない所をダブルクリック（iPhoneはダブルタップ）すると、作れます</div></div>
 <section id="sideEditor" hidden aria-label="アウトライン">
   <div id="divider" role="separator" tabindex="0" aria-label="パネルの幅" aria-orientation="vertical" aria-valuemin="320"></div>
   <div id="panelNav">
@@ -561,15 +564,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=41"></script>
-<script src="pins.js?v=41"></script>
-<script src="sheet.js?v=41"></script>
-<script src="tasks.js?v=41"></script>
-<script src="tags.js?v=41"></script>
-<script src="search.js?v=41"></script>
-<script src="memo.js?v=41"></script>
-<script src="status.js?v=41"></script>
-<script src="cards.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="canvas.js?v=42"></script>
+<script src="pins.js?v=42"></script>
+<script src="sheet.js?v=42"></script>
+<script src="tasks.js?v=42"></script>
+<script src="tags.js?v=42"></script>
+<script src="search.js?v=42"></script>
+<script src="memo.js?v=42"></script>
+<script src="status.js?v=42"></script>
+<script src="cards.js?v=42"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>

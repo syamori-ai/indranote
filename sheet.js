@@ -7,7 +7,7 @@ const CardSheet = (() => {
   const wide = matchMedia('(min-width:900px) and (pointer:fine)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const returns = new Map();
-  let page = '', id = '', drag = null, motion = null, entering = false;
+  let page = null, id = '', drag = null, motion = null, entering = false;
   const busy = () => !!drag || !!motion || entering;
 
   function part(parent, name, text = '', tag = 'span') {
@@ -37,7 +37,7 @@ const CardSheet = (() => {
     }
   }
   function layout() {
-    if (!page || busy()) return;
+    if (page == null || busy()) return;
     const top = $('#canvas').getBoundingClientRect().top;
     sheet.style.top = '50%';
     // As the sheet reaches the top, leave room for the outline's navigation.
@@ -73,9 +73,9 @@ const CardSheet = (() => {
   }
   function close() {
     if (SideEditor.active()) { SideEditor.close(); return; }
-    if (!page) return;
+    if (page == null) return;
     motion?.cancel(); motion = drag = null; entering = false;
-    page = id = '';
+    page = null; id = '';
     sheet.hidden = true;
     document.body.classList.remove('reading');
     $('.canvas-card.reading')?.classList.remove('reading');
@@ -84,17 +84,17 @@ const CardSheet = (() => {
   }
   // Called after the destination list and breadcrumbs are in the DOM, before paint.
   function afterRender(map) {
-    if (entering && root === id && !map) {
+    if (entering && root === id && map == null) {
       const offset = $('#list').getBoundingClientRect().top - body.getBoundingClientRect().top;
       outlineFrame.scrollTop = offset + body.scrollTop - (full.hidden ? 0 : full.offsetHeight + 12);
       close();
       return;
     }
-    if (page && page !== map) close();
-    if (!map || busy()) return;
+    if (page != null && page !== map) close();
+    if (map == null || busy()) return;
     const saved = returns.get(map);
     returns.delete(map);
-    const target = page ? id : saved?.id;
+    const target = page != null ? id : saved?.id;
     if (target == null) return;
     if (target && !alive(items.get(target))) close();
     else if (wide.matches) {
@@ -103,7 +103,7 @@ const CardSheet = (() => {
     } else show(map, target, saved);
   }
   function remember() {
-    if (page) returns.set(page, {id, scroll:body.scrollTop});
+    if (page != null) returns.set(page, {id, scroll:body.scrollTop});
   }
   function enter() {
     if ((id && !alive(items.get(id))) || root !== page) { close(); return; }
@@ -162,7 +162,7 @@ const CardSheet = (() => {
 
 // A link can point back to the canvas page itself, with no hash change.
 function enterOutline(id, mode = 'outline') {
-  if (id) CanvasStage.choose(id, mode);
+  CanvasStage.choose(id, mode);
   if (id === root) {
     // Same URL, different view. Keep both entries traversable.
     history.replaceState({...history.state, viewMode:'canvas'}, '');
@@ -175,7 +175,7 @@ function enterOutline(id, mode = 'outline') {
 // Find the enclosing card even when a link leads to a nested row.
 function panelPathFor(map, id) {
   const list = [];
-  for (let it = items.get(id); it; it = items.get(it.parent)) {
+  for (let it = editableItem(id); it; it = items.get(it.parent)) {
     list.unshift(it);
     if (it.parent === map) return list;
   }
@@ -195,7 +195,7 @@ const SideEditor = (() => {
   const returns = new Map();
   const active = () => !!current;
   const target = () => current?.id ?? Cards.target() ?? root;
-  const valid = id => id === '' || alive(items.get(id));
+  const valid = id => id === '' || alive(editableItem(id));
   const editingTitle = id => !!id && target() === id && (!!current || !!Cards.target());
 
   function finish() {
@@ -204,6 +204,7 @@ const SideEditor = (() => {
     if (cmd) closeCmd();
     if (focusId) flushText(focusId);
     if (panel.contains(document.activeElement)) document.activeElement.blur();
+    if (creating?.id === current.id) finishCard();
     focusId = homeEditId = null;
     showTb(false);
   }
@@ -211,6 +212,7 @@ const SideEditor = (() => {
     if (!valid(id)) return;
     finish();
     current = {map, id, stack:[], scroll:0};
+    if (isDraft(id)) { focusId = id; focusOff = 0; }
     render();
     const card = $('.canvas-card.reading');
     if (card) CanvasStage.reveal(card, Infinity);
@@ -247,7 +249,7 @@ const SideEditor = (() => {
   }
   function prepare(map) {
     if (current && current.map !== map) detach();
-    if (!map || !wide.matches) return;
+    if (map == null || !wide.matches) return;
     if (!current && returns.has(map)) {
       current = returns.get(map);
       returns.delete(map);
@@ -271,7 +273,7 @@ const SideEditor = (() => {
   }
   function draw() {
     if (!current) return;
-    const it = items.get(current.id);
+    const it = editableItem(current.id);
     const title = $('#panelTitle'), crumbs = $('#panelPath');
     if (it && dateOf(it)) {
       const row = document.createElement('div'); row.className = 'row';
@@ -291,6 +293,7 @@ const SideEditor = (() => {
     }
     crumbs.scrollLeft = crumbs.scrollWidth;
     $('#panelBack').hidden = !current.stack.length;
+    $('#panelEnter').disabled = isDraft(current.id);
     markCard(current.map, current.id);
     layout();
   }
@@ -332,7 +335,7 @@ const SideEditor = (() => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       // Cards owns its enlarged editor in the window capture phase.
       if (Cards.target() || root === Cards.page || !$('#login').hidden ||
-          (!current && !$('#canvas').hidden) || Search.isOpen() || Tasks.picking() || StatusMenu.active() ||
+          Search.isOpen() || Tasks.picking() || StatusMenu.active() ||
           pickerOpen || e.target.closest('input, textarea, select, #memo')) return;
       e.preventDefault();
       if (cmd) closeCmd();
@@ -342,6 +345,7 @@ const SideEditor = (() => {
     e.preventDefault();
     if (pickerOpen) closePicker(true);
     else if (cmd) closeCmd();
+    else if (isDraft(current.id)) close();
     else if (document.activeElement.closest('.t, #tb')) finish();
     else close();
   });
