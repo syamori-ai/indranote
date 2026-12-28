@@ -8,9 +8,9 @@ const CanvasStage = (() => {
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
   const zoom = n => clamp(n, .25, 2);
   const getViews = () => views || (views = lsGet('in.view', {}));
-  const mode = id => id && getViews()[id]?.mode === 'canvas' ? 'canvas' : 'outline';
+  const mode = id => getViews()[id]?.mode === 'canvas' ? 'canvas' : 'outline';
   function remember() {
-    if (!mapId || !view) return;
+    if (!view) return;
     getViews()[mapId] = {mode: 'canvas', x: view.x, y: view.y, scale: view.scale};
     lsSet('in.view', getViews());
   }
@@ -24,7 +24,11 @@ const CanvasStage = (() => {
     if (busy()) { deferred = true; return; }
     // A sync must never tear down an active contenteditable (including IME).
     const panel = SideEditor.active();
-    const missing = panel && SideEditor.target() && !alive(items.get(SideEditor.target()));
+    const missing = panel && SideEditor.target() && !alive(editableItem(SideEditor.target()));
+    if (creating && !panel && !viewport.hidden) {
+      draw(mapId);
+      return;
+    }
     if (!missing && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) {
       if (panel) scheduleCards();
       return;
@@ -40,7 +44,8 @@ const CanvasStage = (() => {
   }
   function layoutViewport() {
     if (!viewport || viewport.hidden) return;
-    viewport.style.top = document.querySelector('#viewBar').getBoundingClientRect().bottom + 'px';
+    const bar = document.querySelector('#viewBar');
+    viewport.style.top = (bar.hidden ? document.querySelector('header') : bar).getBoundingClientRect().bottom + 'px';
   }
   function visibleChildren(id, index = Tasks.indexRows().children, edit) {
     return (index.get(id) || []).map(it => it.id === edit?.id ? edit : it)
@@ -140,8 +145,9 @@ const CanvasStage = (() => {
   // Patch card contents only. Keep pointer capture, stacking and the viewport intact.
   function preview(id, title) {
     const edit = editableItem(id);
-    if (!edit || !mapId) return;
+    if (!edit || !view) return;
     for (const card of world.children) {
+      if (card === previewBox) continue;
       const it = items.get(card.dataset.id);
       if (it.id !== id && it.id !== edit.parent) continue;
       const changed = {...edit, title};
@@ -160,7 +166,7 @@ const CanvasStage = (() => {
     if (cardFrame) return;
     cardFrame = requestAnimationFrame(() => {
       cardFrame = null;
-      if (!mapId || !SideEditor.active()) return;
+      if (!view || !SideEditor.active()) return;
       if (pointers.size) { scheduleCards(); return; }
       draw(mapId);
       const active = document.activeElement;
@@ -171,21 +177,48 @@ const CanvasStage = (() => {
   function stackCards() {
     // Stable sort keeps outline order for equal timestamps and for automatic placements.
     const cards = [...world.children];
-    const timestamp = card => getPlacement(mapId, card.dataset.id)?.updatedAt || '';
+    const timestamp = card => getPlacement(placementMap(), card.dataset.id)?.updatedAt || '';
     cards.sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
     cards.forEach((card, i) => { card.style.zIndex = i + 1; });
   }
   // Navigation alone must not enqueue newly calculated placements.
   // Those positions stay put when rows are added or removed around them.
   const automatic = new Map();
-  const placementOf = id => getPlacement(mapId, id) || automatic.get(placementKey(mapId, id));
+  // Home has an empty parent in Items. Placements needs a non-empty map key.
+  const placementMap = () => mapId || '@home';
+  const placementOf = id => getPlacement(placementMap(), id) || automatic.get(placementKey(mapId, id));
   // Once a card is arranged, save its neighbours too. Otherwise the next
   // visit would lay them out again below the card that was moved.
   function keepLayout() {
     for (const card of world.children) {
       const p = placementOf(card.dataset.id);
-      if (!getPlacement(mapId, card.dataset.id)) putPlacement(p);
+      if (p && !getPlacement(placementMap(), card.dataset.id)) putPlacement(p);
     }
+  }
+  let previewBox;
+  function clearPreview() {
+    previewBox?.remove();
+    previewBox = null;
+    document.querySelector('#canvasEmpty').hidden = !!world.childElementCount;
+  }
+  function showPreview(x, y) {
+    previewBox = document.createElement('div');
+    previewBox.className = 'canvas-preview';
+    positionCard(previewBox, {x,y});
+    world.append(previewBox);
+  }
+  function place(start, it) {
+    clearPreview();
+    keepLayout();
+    if (mapId !== it.parent) {
+      // A virtual date may have acquired a different ID during a pull.
+      mapId = it.parent;
+      remember();
+    }
+    putPlacement({mapId:placementMap(), itemId:it.id, x:start.x, y:start.y,
+      w:null, h:null, updatedAt:nowIso()});
+    draw(mapId);
+    if (SideEditor.active()) markCard(mapId, it.id);
   }
   function draw(id, index = Tasks.indexRows().children) {
     cancelAnimationFrame(cardFrame); cardFrame = null;
@@ -202,9 +235,11 @@ const CanvasStage = (() => {
       : {x:12, y:12, scale:zoom(Math.min(1, (viewport.clientWidth - 24) / (WIDTH * 2 + GAP)))};
     apply(); remember();
     world.replaceChildren();
-    const children = visibleChildren(id, index);
+    const pendingMemo = creating && !SideEditor.active();
+    let children = visibleChildren(id, index);
+    if (pendingMemo) children = children.filter(it => it.id !== creating.id);
     const empty = document.querySelector('#canvasEmpty');
-    empty.hidden = children.length !== 0;
+    empty.hidden = children.length !== 0 || !!creating;
     const missing = [], placed = [];
     let bottom = -Infinity;
     for (const it of children) {
@@ -225,13 +260,14 @@ const CanvasStage = (() => {
     }
     let y = Number.isFinite(bottom) ? bottom + GAP : 0, rowH = 0;
     missing.forEach(([it, card], i) => {
-      const p = {mapId:id, itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
+      const p = {mapId:placementMap(), itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
       positionCard(card,p);
       rowH = Math.max(rowH, heights[i]);
       automatic.set(placementKey(id, it.id), p);
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
     stackCards();
+    if (pendingMemo || (creating && isDraft(creating.id))) showPreview(creating.x, creating.y);
   }
   function hide() {
     first = null;
@@ -239,12 +275,11 @@ const CanvasStage = (() => {
     document.body.classList.remove('canvas-mode');
     mapId = ''; view = null;
   }
-  function controls(id, show, virtual) {
+  function controls(id, show) {
     const sw = document.querySelector('#viewSwitch');
-    sw.hidden = !id || !document.querySelector('#login').hidden;
+    sw.hidden = id == null || !document.querySelector('#login').hidden;
     if (sw.hidden) return;
     const next = show ? 'outline' : 'canvas';
-    sw.disabled = !!virtual;
     sw.title = show ? 'アウトラインに切り替え' : 'キャンバスに切り替え';
     sw.setAttribute('aria-label', sw.title);
     for (const icon of sw.children) icon.toggleAttribute('hidden', icon.dataset.mode !== next);
@@ -282,6 +317,16 @@ const CanvasStage = (() => {
     suppressClick = false;
     const hit = first;
     first = null;
+    if (hit?.empty) {
+      if (!busy() && e.button === 0 && e.pointerType === hit.type && hit.map === mapId &&
+          e.timeStamp - hit.time <= 400 && Math.hypot(e.clientX-hit.x, e.clientY-hit.y) <= (hit.type === 'touch' ? 20 : 5) &&
+          e.target.closest('#canvas') && !e.target.closest('.canvas-card')) {
+        e.stopImmediatePropagation();
+        down(e);
+        if (drag) drag.empty = hit;
+      }
+      return;
+    }
     if (!hit || busy() || e.pointerType !== 'mouse' || e.button !== 0 || hit.map !== mapId ||
         !CardSheet.wide.matches || e.timeStamp - hit.time > 400 ||
         Math.hypot(e.clientX-hit.x, e.clientY-hit.y) > 5 ||
@@ -306,16 +351,19 @@ const CanvasStage = (() => {
   function down(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
-    SideEditor.finish();
+    if (SideEditor.active() && isDraft(SideEditor.target())) SideEditor.close();
+    else SideEditor.finish();
     const p = point(e); pointers.set(e.pointerId, p);
     try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
     if (pointers.size === 2) {
       revert(); pinch = midpoint(); return;
     }
     if (pointers.size > 2 || pinch) return;
-    const card = e.target.closest('.canvas-card');
-    const base = card && (placementOf(card.dataset.id));
-    drag = {id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
+    // Closing the memo or an empty side draft can redraw the world during pointerdown.
+    const hit = e.target.closest('.canvas-card');
+    const card = hit && !hit.isConnected ? [...world.children].find(c => c.dataset.id === hit.dataset.id) : hit;
+    const base = card && placementOf(card.dataset.id);
+    drag = {time:e.timeStamp, clientX:e.clientX, clientY:e.clientY, id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
       resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
   function move(e) {
@@ -356,7 +404,7 @@ const CanvasStage = (() => {
           // A drop must sort above the other cards even if the clock ties or runs behind.
           let at = Date.now();
           for (const card of world.children) {
-            const previous = Date.parse(getPlacement(mapId, card.dataset.id)?.updatedAt);
+            const previous = Date.parse(getPlacement(placementMap(), card.dataset.id)?.updatedAt);
             if (Number.isFinite(previous)) at = Math.max(at, previous + 1);
           }
           putPlacement({...d.current,updatedAt:new Date(at).toISOString()});
@@ -371,7 +419,14 @@ const CanvasStage = (() => {
             }
             CardSheet.open(mapId, d.card);
           }
-          else CardSheet.close();
+          else if (d.empty && d.empty.map === root && hashRoot() === root) {
+            suppressClick = true;
+            beginCard(d.empty.left, d.empty.top);
+          } else {
+            first = {empty:true, map:mapId, type:e.pointerType, time:d.time, x:d.clientX, y:d.clientY,
+              left:(d.start.x-d.x)/view.scale, top:(d.start.y-d.y)/view.scale};
+            CardSheet.close();
+          }
         }
       }
     }
@@ -397,7 +452,7 @@ const CanvasStage = (() => {
       else { const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1; view.x-=e.deltaX*unit; view.y-=e.deltaY*unit; apply(); }
       remember();
     },{passive:false});
-    viewport.addEventListener('gesturestart',e=>{ e.preventDefault(); if (pointers.size) return; safari={scale:view.scale,point:point(e)}; },{passive:false});
+    viewport.addEventListener('gesturestart',e=>{ e.preventDefault(); first = null; if (pointers.size) return; safari={scale:view.scale,point:point(e)}; },{passive:false});
     viewport.addEventListener('gesturechange',e=>{ e.preventDefault(); if (!safari) return; const p=point(e); changeScale(safari.scale*e.scale,safari.point,p); safari.point=p; remember(); },{passive:false});
     viewport.addEventListener('gestureend',e=>{ e.preventDefault(); safari=null; remember(); releaseRender(); },{passive:false});
     window.addEventListener('resize',layoutViewport); window.visualViewport?.addEventListener('resize',layoutViewport);
@@ -410,5 +465,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
     apply(); remember();
   }
-  return {preview,scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
+  return {place,clearPreview,preview,scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
 })();

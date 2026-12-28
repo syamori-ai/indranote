@@ -129,6 +129,8 @@ function createOrRestoreDay(day) {
   return row;
 }
 function save(it) {
+  const newCard = draft === it && creating?.id === it.id;
+  if (newCard && !it.title.trim()) return;
   Tags.invalidate();
   let refreshDayControls = false;
   if (draft === it) {
@@ -151,7 +153,12 @@ function save(it) {
     draft = null;
   }
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
-  if (refreshDayControls) updateViewBar(false, false);
+  if (newCard) {
+    CanvasStage.place(creating, it);
+    $('#panelEnter').disabled = false;
+    creating.parent = it.parent;
+  }
+  if (refreshDayControls) updateViewBar(CanvasStage.mode(root) === 'canvas');
   Pins.changed();
   Tasks.changed();
   if (SideEditor.active()) CanvasStage.scheduleCards();
@@ -293,14 +300,15 @@ function alignDayRoot() { // only when the row itself is missing: a second row o
   const day = dateFromId(root) || dateOf(items.get(root));
   const match = day && findDay(day);
   if (match && match.id !== root) {
+    if (creating?.parent === root) CanvasStage.choose(match.id, 'canvas');
     if (draft?.parent === root) draft.parent = match.id;
     replaceRoot(match.id);
   }
 }
 const dayInput = $('#dayInput');
 const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
-function updateViewBar(virtual, canvasMode) {
-  CanvasStage.controls(root === Tasks.page || root === Cards.page ? '' : root, canvasMode, virtual);
+function updateViewBar(canvasMode) {
+  CanvasStage.controls(root === Tasks.page || root === Cards.page ? null : root, canvasMode);
   const signedOut = !$('#login').hidden;
   back.hidden = dayToday.hidden = signedOut;
   back.disabled = !root && !trail.length && !navIndex;
@@ -335,6 +343,32 @@ dayInput.addEventListener('change', () => {
   openDay(day);
 });
 let focusId = null, focusOff = 0;
+// A canvas title uses the outline draft until the first non-empty input.
+// Keep subsequent keystrokes in the same undo step while this editor is open.
+let creating = null;
+function beginCard(x, y) {
+  draft = blank(newId());
+  draft.parent = root;
+  draft.order = '1';
+  draftFirst = false;
+  creating = {id:draft.id, parent:root, x, y};
+  if (CardSheet.wide.matches) SideEditor.open(root, draft.id);
+  else Memo.openCard();
+}
+function writeCard(value) {
+  if (!creating) return;
+  const it = editableItem(creating.id);
+  if (!it || it.deletedAt || it.title === value || (isDraft(it.id) && !value.trim())) return;
+  const write = () => { it.title = value; save(it); };
+  if (isDraft(it.id) && !pending) act(write);
+  else write();
+}
+function finishCard() {
+  if (!creating) return;
+  if (isDraft(creating.id)) draft = null;
+  creating = null;
+  CanvasStage.clearPreview();
+}
 let draft = null, draftFirst = false, clearingList = false;
 let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
@@ -459,7 +493,11 @@ function render(keepHomeCaret = true) {
     if (items.get(root)?.deletedAt) replaceRoot('');
     else root = '';
   }
-  const canvasMode = !listPage && !!root && !virtualDay && CanvasStage.mode(root) === 'canvas';
+  const canvasMode = !listPage && CanvasStage.mode(root) === 'canvas';
+  if (creating && (!canvasMode || creating.parent !== root)) {
+    Memo.closeCard();
+    finishCard();
+  }
   SideEditor.prepare(canvasMode ? root : null);
   const panel = SideEditor.active(), parent = SideEditor.target();
   TitleFold.begin(renderedRoot !== root || renderedOutline !== parent || (canvasMode && !panel));
@@ -470,12 +508,13 @@ function render(keepHomeCaret = true) {
   if (panel) $('#panelTitle').replaceChildren();
   if (card) $('#cardHeading').replaceChildren();
   clearingList = false;
-  updateViewBar(!!virtualDay, canvasMode);
+  updateViewBar(canvasMode);
   list.style.display = (listPage && !card) || canvasMode && !panel ? 'none' : '';
-  if ((canvasMode && !panel) || draft?.parent !== parent) draft = null;
+  const writingCard = creating && isDraft(creating.id);
+  if (!writingCard && ((canvasMode && !panel) || draft?.parent !== parent)) draft = null;
   if (!canvasMode) CanvasStage.hide();
   const index = Tasks.indexRows();
-  if (card || (!listPage && (!canvasMode || panel))) {
+  if (!writingCard && (card || (!listPage && (!canvasMode || panel)))) {
     const day = today();
     const rows = virtualDay ? [] : index.children.get(parent) || [];
     const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
@@ -995,6 +1034,7 @@ const originalText = new WeakMap();
 const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
   queueReveal();
+  if (creating?.id === id) flushText(id, t);
   if (SideEditor.active()) {
     CanvasStage.preview(id, editorTitle(t));
     if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = plainTitle(editorTitle(t)) || '（無題）';
@@ -1004,6 +1044,7 @@ function onText(id, t) { // text edits: no re-render (keeps Japanese input intac
   if (!SideEditor.target() && it && futureHomeDate({ ...it, title: editorTitle(t) })) homeEditId = id;
   clearTimeout(textTimers[id]);
   if (!$('#tasks').hidden) Tasks.changed();
+  if (creating?.id === id) return;
   textTimers[id] = setTimeout(() => { delete textTimers[id]; act(() => flushText(id, t)); }, 400);
 }
 function flushText(id, t = elOf(id)) {
@@ -1015,6 +1056,7 @@ function flushText(id, t = elOf(id)) {
   if (v === originalText.get(t)) return;
   originalText.set(t, v);
   if (v === it.title) return;
+  if (creating?.id === id) { writeCard(v); return; }
   const write = () => { touch(it); it.title = v; save(it); };
   if (pending) write(); else act(write);
 }
@@ -1044,6 +1086,7 @@ function onKey(e, id, t) {
       e.preventDefault();
       flushText(id);
       if (Cards.target() && caret(t) === editorTitle(t).length) Cards.addLine(true);
+      else if (creating?.id === id) SideEditor.close();
       else focusItem(visibleOrder()[0], 0);
     }
     return;
@@ -1458,7 +1501,7 @@ window.addEventListener('hashchange', () => {
   // Browser back/forward restores the trail saved on that entry.
   Search.restoreView();
   Cards.restoreView(next);
-  if (next && history.state?.viewMode) CanvasStage.choose(next, history.state.viewMode);
+  if (history.state?.viewMode) CanvasStage.choose(next, history.state.viewMode);
   SideEditor.restoreMap(next);
   replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
   focusId = null; render();
@@ -1618,7 +1661,7 @@ function login(prompt) {
   if (!window.google || !google.accounts) { toast('サインインの準備中です。少し待ってからもう一度押してください'); return; }
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({ client_id: CONF.clientId, scope: CONF.scope, callback: r => {
     if (r.error) { toast('サインインできませんでした：' + r.error); return; }
-    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; updateViewBar(!alive(items.get(root)) && !!dateFromId(root), document.body.classList.contains('canvas-mode')); Pins.draw(); sync();
+    token = r.access_token; lsSet('in.signedIn', true); $('#btnConn').hidden = true; $('#login').hidden = true; updateViewBar(document.body.classList.contains('canvas-mode')); Pins.draw(); sync();
     setTimeout(() => { token = null; $('#btnConn').hidden = false; setSync('再接続が必要'); }, (r.expires_in - 60) * 1000);
   } });
   tokenClient.requestAccessToken({ prompt: prompt || '' });
@@ -1627,7 +1670,12 @@ $('#btnLogin').onclick = () => login('select_account');
 $('#btnConn').onclick = () => login('');
 window.addEventListener('online', sync);
 function rememberLeftDay() { lsSet('in.leftDay', today()); }
-window.addEventListener('pagehide', rememberLeftDay);
+window.addEventListener('pagehide', () => {
+  rememberLeftDay();
+  if (!creating) return;
+  if (SideEditor.active()) SideEditor.close();
+  else Memo.closeCard();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { rememberLeftDay(); return; }
   const left = lsGet('in.leftDay', '');
