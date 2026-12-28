@@ -39,6 +39,15 @@ const CanvasStage = (() => {
   function releaseRender() { if (!busy() && deferred) { deferred = false; requestRender(); } }
   function apply() {
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+    layer.style.transform = world.style.transform;
+    if (layer.scale !== view.scale) {
+      layer.scale = view.scale;
+      marker.setAttribute('markerWidth', 8/view.scale);
+      marker.setAttribute('markerHeight', 8/view.scale);
+      viewport.style.setProperty('--inverse', 1/view.scale);
+      viewport.classList.toggle('tiny', view.scale < .4);
+    }
+    if (selected) deselect();
     viewport.style.setProperty('--handle', (44 / view.scale) + 'px');
     viewport.style.setProperty('--grip', (12 / view.scale) + 'px');
   }
@@ -56,6 +65,157 @@ const CanvasStage = (() => {
       const ref = items.get(a || b);
       return alive(ref) ? (plainTitle(ref.title) || '（無題）') : '（削除済み）';
     });
+  }
+  // Derived only from the currently visible rows. Keep source offsets intact.
+  let shown = new Map(), selected, layer, marker, removeButton;
+  const adjacent = new Map();
+  function links(title) {
+    const result = [];
+    if (!title.includes('[[')) return result;
+    // titleParts splits references before URLs. Protect literal brackets in URLs.
+    const urls = [];
+    let pos = 0;
+    for (const part of webParts(title)) {
+      if (part.kind === 'web') urls.push([pos, pos + part.raw.length]);
+      pos += part.raw.length;
+    }
+    pos = 0;
+    for (const part of titleParts(title)) {
+      const start = pos;
+      pos += part.raw.length;
+      if (part.kind === 'lnk' && !urls.some(([a,b]) => a <= start && start < b))
+        result.push({id:part.id, start, end:pos});
+    }
+    let end = title.length;
+    for (let i = result.length - 1; i >= 0; i--) {
+      const link = result[i];
+      if (title.slice(link.end, end).trim()) break;
+      link.tail = true;
+      end = link.start;
+    }
+    return result;
+  }
+  function rewrite(title, parts, matches, label = '') {
+    let result = '', pos = 0;
+    for (const link of parts) {
+      if (!matches(link.id)) continue;
+      const space = link.tail && title[link.start-1] === ' ' ? 1 : 0;
+      result += title.slice(pos, link.start - space);
+      if (!link.tail) result += label;
+      pos = link.end;
+    }
+    return result + title.slice(pos);
+  }
+  function cardTitle(it) {
+    const parts = links(it.title);
+    const short = rewrite(it.title, parts.filter(p => p.tail),
+      id => id !== it.id && shown.has(id) && !divider(shown.get(id).title));
+    return short.trim() || !parts.length ? titleText({...it,title:short}) : titleText(it);
+  }
+  function changeLine(a, b, removing) {
+    if (a === b || mapId !== root || hashRoot() !== root) return;
+    SideEditor.finish();
+    // A pull can replace either row during pointer capture.
+    const from = items.get(a), to = items.get(b);
+    if (![from,to].every(it => alive(it) && it.parent === mapId && !divider(it.title) && shown.has(it.id))) return;
+    const changes = [];
+    if (removing) {
+      for (const [it,other] of [[from,to],[to,from]]) {
+        const label = cardTitle(other).replace(/\[\[(I-[\w-]+)\]\]|\(\((I-[\w-]+)\)\)/g, '$1$2');
+        const title = rewrite(it.title, links(it.title), id => id === other.id, label);
+        if (title !== it.title) changes.push([it,title]);
+      }
+    } else {
+      if (dateOf(from)) return;
+      if (links(from.title).some(p => p.id === b)) { toast('もうつながっています'); return; }
+      changes.push([from, from.title + (/\s$/.test(from.title) ? '' : ' ') + '[[' + b + ']]']);
+    }
+    if (!changes.length) return;
+    act(() => {
+      for (const [it,title] of changes) { touch(it); it.title = title; save(it); }
+    });
+    render();
+    toast(removing ? '線を消しました' : 'つなぎました', '元に戻す', undo);
+  }
+  function svg(name, attrs, parent = layer) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    parent.append(node);
+    return node;
+  }
+  function center(card) {
+    const w = card.offsetWidth/2, h = card.offsetHeight/2;
+    return {x:parseFloat(card.style.left)+w, y:parseFloat(card.style.top)+h, w,h};
+  }
+  function route(edge) {
+    const a = center(edge.from), b = center(edge.to);
+    const dx = b.x-a.x, dy = b.y-a.y;
+    const horizontal = Math.abs(dx)-a.w-b.w >= Math.abs(dy)-a.h-b.h;
+    const x = horizontal ? Math.sign(dx) : 0, y = horizontal ? 0 : Math.sign(dy);
+    const u = a.x+x*a.w, v = a.y+y*a.h, s = b.x-x*b.w, t = b.y-y*b.h;
+    const k = Math.max(6, Math.hypot(s-u,t-v)*.4);
+    const d = 'M'+u+' '+v+' C'+[u+x*k,v+y*k,s-x*k,t-y*k,s,t].join(' ');
+    edge.path.setAttribute('d',d);
+    edge.hit.setAttribute('d',d);
+  }
+  function deselect() {
+    selected?.path.classList.remove('chosen');
+    selected = null;
+    removeButton.hidden = true;
+  }
+  function select(edge, p) {
+    selected = edge;
+    edge.path.classList.add('chosen');
+    removeButton.hidden = false;
+    removeButton.style.left = clamp(p.x-45, 0, viewport.clientWidth-removeButton.offsetWidth)+'px';
+    removeButton.style.top = clamp(p.y-54, 0, viewport.clientHeight-removeButton.offsetHeight)+'px';
+  }
+  function drawLines() {
+    deselect();
+    adjacent.clear();
+    layer.replaceChildren(marker);
+    const cards = new Map([...world.querySelectorAll('.canvas-card')].map(c => [c.dataset.id,c]));
+    const pairs = new Map();
+    for (const [id,from] of cards) {
+      adjacent.set(id, new Set());
+      for (const {id:b} of links(from._raw)) {
+        const to = cards.get(b);
+        if (!to || to === from || to.classList.contains('divider')) continue;
+        const key = [id,b].sort().join('/');
+        const edge = pairs.get(key);
+        if (edge) {
+          if (edge.from !== from) edge.path.setAttribute('marker-start','url(#lineArrow)');
+          continue;
+        }
+        const path = svg('path', {class:'wire','marker-end':'url(#lineArrow)'});
+        const hit = svg('path', {class:'wire-hit'});
+        hit.edge = {from,to,path,hit};
+        pairs.set(key, hit.edge);
+      }
+    }
+    for (const edge of pairs.values()) {
+      for (const c of [edge.from,edge.to]) adjacent.get(c.dataset.id).add(edge);
+      route(edge);
+    }
+  }
+  function cancelLine() {
+    if (!drag?.wire) return;
+    drag.target?.classList.remove('destination');
+    drag.wire.remove();
+    document.body.classList.remove('connecting');
+    drag = null;
+  }
+  function follow(e,p) {
+    const hit = document.elementFromPoint(e.clientX,e.clientY);
+    let card = hit?.closest('.canvas-card');
+    if (card && hit.closest('.port')) {
+      const r = card.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) card = null;
+    }
+    drag.target?.classList.remove('destination');
+    drag.target = card && card !== drag.source && !card.classList.contains('divider') ? card : null;
+    drag.target?.classList.add('destination');
+    drag.wire.setAttribute('d','M'+drag.anchor+' L'+[(p.x-view.x)/view.scale,(p.y-view.y)/view.scale]);
   }
   function sizeCard(card, p) {
     card.style.width = (p.w ?? WIDTH) + 'px';
@@ -138,9 +298,18 @@ const CanvasStage = (() => {
     }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
-    c._text = titleText(it); c.setAttribute('aria-label', c._text || '区切り線');
+    c._raw = it.title;
+    c._text = cardTitle(it); c.setAttribute('aria-label', c._text || '区切り線');
     const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
     c.replaceChildren(t, meta, h);
+    if (!divider(it.title) && !dateOf(it)) {
+      for (const side of ['top','right','bottom','left']) {
+        const port = document.createElement('span');
+        port.className = 'port ' + side;
+        port.setAttribute('aria-hidden','true');
+        c.append(port);
+      }
+    }
   }
   // Patch card contents only. Keep pointer capture, stacking and the viewport intact.
   function preview(id, title) {
@@ -158,6 +327,7 @@ const CanvasStage = (() => {
       fillCard(card, it.id === id ? changed : it, children);
       sizeCard(card, placementOf(it.id));
     }
+    drawLines();
   }
   // Structural actions call render synchronously. Coalesce other saves, such as
   // marker toggles, without touching the editor or interrupting a drag.
@@ -225,6 +395,7 @@ const CanvasStage = (() => {
     if (!viewport) {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
     }
+    if (drag?.wire) { cancelLine(); pointers.clear(); }
     const entering = mapId !== id || viewport.hidden;
     mapId = id; viewport.hidden = false; document.body.classList.add('canvas-mode');
     if (entering) outlineFrame.scrollTop = 0;
@@ -238,6 +409,7 @@ const CanvasStage = (() => {
     const pendingMemo = creating && !SideEditor.active();
     let children = visibleChildren(id, index);
     if (pendingMemo) children = children.filter(it => it.id !== creating.id);
+    shown = new Map(children.map(it => [it.id,it]));
     const empty = document.querySelector('#canvasEmpty');
     empty.hidden = children.length !== 0 || !!creating;
     const missing = [], placed = [];
@@ -267,11 +439,12 @@ const CanvasStage = (() => {
       if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
     });
     stackCards();
+    drawLines();
     if (pendingMemo || (creating && isDraft(creating.id))) showPreview(creating.x, creating.y);
   }
   function hide() {
     first = null;
-    if (viewport) { revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
+    if (viewport) { deselect(); layer.replaceChildren(marker); adjacent.clear(); shown.clear(); revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
     document.body.classList.remove('canvas-mode');
     mapId = ''; view = null;
   }
@@ -308,15 +481,20 @@ const CanvasStage = (() => {
     view.scale = n; apply();
   }
   function revert() {
-    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); drag.card.style.zIndex = drag.z; }
+    cancelLine();
+    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); drag.card.style.zIndex = drag.z; adjacent.get(drag.card.dataset.id)?.forEach(route); }
     drag = null;
   }
   let first = null, suppressClick = false;
   // The panel can cover the original screen point before the next press.
   function intercept(e) {
     suppressClick = false;
+    if (drag?.wire && e.pointerId !== drag.id && !viewport.contains(e.target)) cancelLine();
+    if (removeButton.contains(e.target)) return;
+    deselect();
     const hit = first;
     first = null;
+    if (e.target.closest('.port,.wire-hit')) return;
     if (hit?.empty) {
       if (!busy() && e.button === 0 && e.pointerType === hit.type && hit.map === mapId &&
           e.timeStamp - hit.time <= 400 && Math.hypot(e.clientX-hit.x, e.clientY-hit.y) <= (hit.type === 'touch' ? 20 : 5) &&
@@ -360,11 +538,24 @@ const CanvasStage = (() => {
     }
     if (pointers.size > 2 || pinch) return;
     // Closing the memo or an empty side draft can redraw the world during pointerdown.
-    const hit = e.target.closest('.canvas-card');
+    // Touch target adjustment can snap a narrow line to a nearby port.
+    const exact = e.pointerType === 'touch' && document.elementFromPoint(e.clientX,e.clientY);
+    const target = exact && (exact.edge || e.target.closest('.port')) ? exact : e.target;
+    const hit = target.closest('.canvas-card');
     const card = hit && !hit.isConnected ? [...world.children].find(c => c.dataset.id === hit.dataset.id) : hit;
+    const port = target.closest('.port');
+    if (port && card) {
+      const a = center(card);
+      const x = a.x + (port.matches('.left') ? -a.w : port.matches('.right') ? a.w : 0);
+      const y = a.y + (port.matches('.top') ? -a.h : port.matches('.bottom') ? a.h : 0);
+      drag = {id:e.pointerId,source:card,start:p,anchor:[x,y],wire:svg('path',{class:'wire chosen'})};
+      document.body.classList.add('connecting');
+      follow(e,p);
+      return;
+    }
     const base = card && placementOf(card.dataset.id);
-    drag = {time:e.timeStamp, clientX:e.clientX, clientY:e.clientY, id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
-      resize:!!(base && e.target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
+    drag = {edge:target.edge, time:e.timeStamp, clientX:e.clientX, clientY:e.clientY, id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
+      resize:!!(base && target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -373,6 +564,7 @@ const CanvasStage = (() => {
       const n = midpoint(); changeScale(view.scale * n.d / pinch.d, pinch,n); pinch = n; return;
     }
     if (!drag || drag.id !== e.pointerId || pinch) return;
+    if (drag.wire) { follow(e,p); return; }
     const dx = p.x-drag.start.x, dy = p.y-drag.start.y;
     if (!drag.moved && Math.hypot(dx,dy) < 8) return;
     if (!drag.moved && drag.card) drag.card.style.zIndex = world.children.length + 1;
@@ -388,6 +580,7 @@ const CanvasStage = (() => {
       cur.x = Math.round(drag.base.x + dx/view.scale); cur.y = Math.round(drag.base.y + dy/view.scale);
       positionCard(drag.card,cur);
     }
+    adjacent.get(drag.card.dataset.id)?.forEach(route);
     drag.current = cur;
   }
   function end(e, cancelled) {
@@ -396,7 +589,17 @@ const CanvasStage = (() => {
     pointers.delete(e.pointerId);
     if (pinch) { if (pointers.size < 2) { if (!pointers.size) { pinch = null; remember(); releaseRender(); } } else pinch = midpoint(); return; }
     if (drag?.id === e.pointerId) {
-      if (cancelled) { if (!drag.card) { view.x=drag.x; view.y=drag.y; apply(); } revert(); }
+      if (drag.wire) {
+        const {source,target,start} = drag;
+        const p = point(e);
+        cancelLine();
+        // A short edge can fit entirely under a touch handle.
+        if (!cancelled && Math.hypot(p.x-start.x,p.y-start.y) < 5) {
+          const hit = document.elementsFromPoint(e.clientX,e.clientY).find(n => n.edge);
+          if (hit) select(hit.edge,start);
+        } else if (!cancelled && target) changeLine(source.dataset.id,target.dataset.id,false);
+      }
+      else if (cancelled) { if (!drag.card) { view.x=drag.x; view.y=drag.y; apply(); } revert(); }
       else {
         const d = drag; drag = null;
         if (d.card && d.moved && d.current) {
@@ -411,7 +614,8 @@ const CanvasStage = (() => {
           stackCards();
         }
         else if (!d.moved) {
-          if (d.hit) enter(d.hit);
+          if (d.edge) select(d.edge,d.start);
+          else if (d.hit) enter(d.hit);
           else if (d.card) {
             if (!d.resize && e.pointerType === 'mouse' && CardSheet.wide.matches) {
               first = {map:mapId, id:d.card.dataset.id, time:e.timeStamp, x:e.clientX, y:e.clientY,
@@ -433,6 +637,26 @@ const CanvasStage = (() => {
     remember(); releaseRender();
   }
   function bind() {
+    // world.children is also the placement list. Transform a sibling layer with it.
+    layer = svg('svg', {id:'canvasLines','aria-hidden':'true'}, viewport);
+    world.before(layer);
+    marker = svg('marker', {id:'lineArrow',viewBox:'0 0 8 8',refX:8,refY:4,
+      orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'});
+    svg('path',{d:'M0 0 L8 4 L0 8 Z',fill:'var(--acc)'},marker);
+    removeButton = document.createElement('button');
+    removeButton.id = 'removeLine';
+    removeButton.textContent = '線を消す';
+    removeButton.hidden = true;
+    viewport.append(removeButton);
+    removeButton.onpointerdown = e => e.stopPropagation();
+    removeButton.onclick = () => {
+      const edge = selected;
+      deselect();
+      if (edge) changeLine(edge.from.dataset.id,edge.to.dataset.id,true);
+    };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { deselect(); cancelLine(); }
+    }, true);
     document.addEventListener('pointerdown', intercept, true);
     document.addEventListener('click', e => {
       if (!suppressClick || !e.detail) return;
