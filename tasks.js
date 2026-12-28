@@ -337,7 +337,7 @@ const Tasks = (() => {
     if (!row) return;
     TitleFold.open(row.querySelector('.t'));
     row.scrollIntoView({block:'center'});
-    row.animate([{backgroundColor:'#fff0ad'}, {backgroundColor:'#fff0ad', offset:0.65}, {backgroundColor:'transparent'}], 2000);
+    row.animate([{backgroundColor:'var(--flash)'}, {backgroundColor:'var(--flash)', offset:0.65}, {backgroundColor:'transparent'}], 2000);
   }
 
   // Calendar buttons keep the outline selection, even during text composition.
