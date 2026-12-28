@@ -351,7 +351,7 @@ const CanvasStage = (() => {
   function down(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
-    if (SideEditor.active() && isDraft(SideEditor.target())) SideEditor.close();
+    if (creating && creating.id === SideEditor.target() && !editableItem(creating.id)?.title.trim()) SideEditor.close();
     else SideEditor.finish();
     const p = point(e); pointers.set(e.pointerId, p);
     try { viewport.setPointerCapture(e.pointerId); } catch (_) {}

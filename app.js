@@ -365,9 +365,16 @@ function writeCard(value) {
 }
 function finishCard() {
   if (!creating) return;
-  if (isDraft(creating.id)) draft = null;
+  const id = creating.id, it = items.get(id);
+  if (isDraft(id)) draft = null;
   creating = null;
   CanvasStage.clearPreview();
+  // Text typed and then erased (or a cancelled conversion) must not leave an empty card.
+  if (alive(it) && !it.title.trim() && !kids(id).length) {
+    if (undoStack.at(-1)?.get(id) === null) undoStack.pop();
+    it.deletedAt = nowIso();
+    save(it);
+  }
 }
 let draft = null, draftFirst = false, clearingList = false;
 let homeEditId = null;
