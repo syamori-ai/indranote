@@ -303,7 +303,7 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #memo:not(.writing) div,body:has(#memo.writing) :is(#searchButton,#cardsButton){display:none}
 #memo.writing{left:calc(var(--side) + 8px);right:calc(var(--panel,0px) + 8px);bottom:max(4px,env(safe-area-inset-bottom));border-color:var(--acc);border-radius:16px;padding-bottom:5px}
 #memo.writing textarea{max-height:120px;overflow:auto}
-#memo>div:not(#tagMenu){display:flex;justify-content:space-between;margin-top:4px}
+#memo.writing>div:not(#tagMenu){display:flex;justify-content:space-between;margin-top:4px}
 #memo button{font:inherit;font-size:14px;background:white;color:var(--acc);border:0;border-radius:12px;min-height:38px;cursor:pointer}
 #memoTask::before{content:"□ "}
 #memoTask[aria-pressed=true]{background:var(--acc);color:white}
@@ -503,15 +503,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=38"></script>
-<script src="pins.js?v=38"></script>
-<script src="sheet.js?v=38"></script>
-<script src="tasks.js?v=38"></script>
-<script src="tags.js?v=38"></script>
-<script src="search.js?v=38"></script>
-<script src="memo.js?v=38"></script>
-<script src="status.js?v=38"></script>
-<script src="cards.js?v=38"></script>
-<script src="app.js?v=38"></script>
+<script src="canvas.js?v=39"></script>
+<script src="pins.js?v=39"></script>
+<script src="sheet.js?v=39"></script>
+<script src="tasks.js?v=39"></script>
+<script src="tags.js?v=39"></script>
+<script src="search.js?v=39"></script>
+<script src="memo.js?v=39"></script>
+<script src="status.js?v=39"></script>
+<script src="cards.js?v=39"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>
