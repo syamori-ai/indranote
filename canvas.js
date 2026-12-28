@@ -118,7 +118,6 @@ const CanvasStage = (() => {
     if (children.length) {
       const count = document.createElement('span');
       count.className = 'canvas-count';
-      count.textContent = '子' + children.length;
       const inline = document.createElement('span');
       inline.className = 'canvas-inline';
       for (const child of children) {
@@ -127,10 +126,10 @@ const CanvasStage = (() => {
         name.textContent = titleText(child).replace(/\s+/g, ' ').trim();
         if (!name.textContent) continue;
         if (['done','cancel'].includes(state(child))) name.className = 'canvas-strike';
-        inline.append(inline.childElementCount ? '・' : '　', name);
+        inline.append(inline.childElementCount ? '・' : '', name);
       }
       count.append(inline);
-      meta.append(count);
+      if (inline.childElementCount) meta.append(count);
     }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');

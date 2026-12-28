@@ -58,7 +58,7 @@ const Cards = (() => {
   const stack = [];
   const target = () => current;
   const valid = id => alive(items.get(id)) && !Tasks.inTrash(items.get(id));
-  function openCard(id) {
+  function openCard(id, restore) {
     if (!valid(id) || current || leaving) return;
     remember();
     // Forward can leave the list on an entry that once held a card.
@@ -76,7 +76,20 @@ const Cards = (() => {
     background.scrollTop = top;
     setFull(false);
     setPreview(lsGet('in.cardPreview', true));
-    visit(id);
+    if (restore) {
+      base = restore.base;
+      stack.push(...restore.stack);
+      current = id;
+      render();
+      outlineFrame.scrollTop = restore.top;
+    } else visit(id);
+  }
+  // Search borrows the same outline. Keep the dialog stack on its Back entry.
+  function suspendForSearch() {
+    if (!current) return;
+    const returnCard = {id:current, base, stack, top:outlineFrame.scrollTop};
+    history.replaceState({...history.state, returnCard}, '');
+    restoreList();
   }
   function flush() {
     if (focusId && document.activeElement === elOf(focusId)) flushText(focusId);
@@ -100,7 +113,7 @@ const Cards = (() => {
     if (current) stack.push({id:current, top:outlineFrame.scrollTop});
     current = id;
     clearForward();
-    history.pushState({...history.state, cardDepth:base + stack.length + 1}, '');
+    history.pushState({...history.state, returnCard:null, cardDepth:base + stack.length + 1}, '');
     render();
     outlineFrame.scrollTop = 0;
     $('#cardClose').focus({preventScroll:true});
@@ -225,7 +238,7 @@ const Cards = (() => {
     }, 150));
     window.addEventListener('keydown', e => {
       // Escape also cancels a Japanese conversion.
-      if (!current || e.isComposing || e.keyCode === 229) return;
+      if (!current || Search.isOpen() || e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
       if (key === 'escape' && !pickerOpen && !cmd && !Tasks.picking() && !StatusMenu.active()) {
         e.preventDefault();
@@ -242,7 +255,13 @@ const Cards = (() => {
     });
     window.addEventListener('popstate', e => {
       const depth = (e.state?.cardDepth || 0) - base;
-      if (!current) return;
+      if (!current) {
+        const saved = e.state?.returnCard;
+        if (saved) setTimeout(() => {
+          if (root === page && history.state?.returnCard?.id === saved.id) openCard(saved.id, saved);
+        }, 0);
+        return;
+      }
       if (depth <= 0 || leaving) return restoreList();
       if (depth > stack.length) return;
       finish();
@@ -484,5 +503,5 @@ const Cards = (() => {
       grid.children[i]?.focus();
     };
   }
-  return {page, init, draw, restoreView, target, visit, heading, addLine, afterSync};
+  return {suspendForSearch, page, init, draw, restoreView, target, visit, heading, addLine, afterSync};
 })();
