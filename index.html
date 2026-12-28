@@ -72,6 +72,9 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
   :is(.row,.sheet-row):has(.resource) :is(.mk,.due,.el){margin-inline:2px}
 }
 .resource,#sheetBand button.resource{flex:0 0 40px;align-self:stretch;height:auto;width:40px;padding:0;border:0;background:none;color:#888;font-size:14px;cursor:pointer}
+.tag{color:var(--acc);background:#e6f1fa;border-radius:4px;cursor:pointer}
+#tagMenu .ci{cursor:pointer;overflow-wrap:anywhere}
+#searchResults .tagChoice{background:#e6f1fa;border-radius:8px;margin:2px 4px;max-width:calc(100% - 8px);overflow-wrap:anywhere}
 .lnk{color:var(--acc);border-bottom:1px solid #9cb9d8;cursor:pointer}
 .emb{background:#eef2f7;border-radius:4px;padding:0 3px;cursor:pointer}
 #picker{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;z-index:30}
@@ -84,11 +87,11 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #picker li{padding:8px 12px;border-top:1px solid #f0f0f0}
 #picker li small{color:var(--sub)}
 #picker li.none{color:var(--sub)}
-#cmd{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);max-height:45vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.15);display:none;padding:4px 0}
-#cmd.on{display:block}
+#cmd,#tagMenu{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);max-height:45vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.15);display:none;padding:4px 0}
+#cmd.on,#tagMenu.on{display:block}
 #cmd .cg{font-size:11px;color:var(--sub);padding:6px 14px 2px}
-#cmd .ci{position:relative;padding:9px 14px;font-size:16px}
-#cmd .ci.sel{background:#eef2f7}
+#cmd .ci,#tagMenu .ci{position:relative;padding:9px 14px;font-size:16px}
+#cmd .ci.sel,#tagMenu .ci.sel{background:#eef2f7}
 #cmd .none{padding:9px 14px;color:var(--sub)}
 #cmd .cdate{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;-webkit-appearance:none;appearance:none;border:0;margin:0;padding:0}
 .cancel .t{text-decoration:line-through;color:#999}
@@ -300,7 +303,7 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 #memo:not(.writing) div,body:has(#memo.writing) :is(#searchButton,#cardsButton){display:none}
 #memo.writing{left:calc(var(--side) + 8px);right:calc(var(--panel,0px) + 8px);bottom:max(4px,env(safe-area-inset-bottom));border-color:var(--acc);border-radius:16px;padding-bottom:5px}
 #memo.writing textarea{max-height:120px;overflow:auto}
-#memo div{display:flex;justify-content:space-between;margin-top:4px}
+#memo>div:not(#tagMenu){display:flex;justify-content:space-between;margin-top:4px}
 #memo button{font:inherit;font-size:14px;background:white;color:var(--acc);border:0;border-radius:12px;min-height:38px;cursor:pointer}
 #memoTask::before{content:"□ "}
 #memoTask[aria-pressed=true]{background:var(--acc);color:white}
@@ -456,12 +459,13 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
   </div>
   <div id="sheetBody"><div id="sheetFull"></div><div id="sheetRows"></div></div>
 </section>
-<div id="tb"><div id="cmd"></div><div id="tbs">
+<div id="tb"><div id="cmd"></div><div id="tagMenu"></div><div id="tbs">
 <button data-a="out" title="字上げ">⇤<small>字上げ</small></button>
 <button data-a="in" title="字下げ">⇥<small>字下げ</small></button>
 <button data-a="up" title="上へ">↑<small>上へ</small></button>
 <button data-a="down" title="下へ">↓<small>下へ</small></button>
 <button data-a="br" title="改行">↩<small>改行</small></button>
+<button data-a="tag" title="タグ">#<small>タグ</small></button>
 <button data-a="check" title="チェック">☑<small>チェック</small></button>
 <button data-a="undo" title="取り消し">↺<small>取消</small></button>
 <button data-a="redo" title="やり直し">↻<small>やり直し</small></button>
@@ -499,14 +503,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=37"></script>
-<script src="pins.js?v=37"></script>
-<script src="sheet.js?v=37"></script>
-<script src="tasks.js?v=37"></script>
-<script src="search.js?v=37"></script>
-<script src="memo.js?v=37"></script>
-<script src="status.js?v=37"></script>
-<script src="cards.js?v=37"></script>
-<script src="app.js?v=37"></script>
+<script src="canvas.js?v=38"></script>
+<script src="pins.js?v=38"></script>
+<script src="sheet.js?v=38"></script>
+<script src="tasks.js?v=38"></script>
+<script src="tags.js?v=38"></script>
+<script src="search.js?v=38"></script>
+<script src="memo.js?v=38"></script>
+<script src="status.js?v=38"></script>
+<script src="cards.js?v=38"></script>
+<script src="app.js?v=38"></script>
 </body>
 </html>

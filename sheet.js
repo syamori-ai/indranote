@@ -49,6 +49,7 @@ const CardSheet = (() => {
     paint(title, id ? (items.get(id).title.trim() ? items.get(id).title : '（無題）') : 'ホーム', {styled:false, refs:false, urls:false});
     showResource(band, id && items.get(id));
     full.replaceChildren(...Array.from(title.childNodes, n => n.cloneNode(true)));
+    for (const tag of full.querySelectorAll('.tag')) onOutlineClick(tag, () => Search.tag(tag.textContent));
     rows.replaceChildren();
     appendRows(rows, children(id));
     layout();
@@ -101,10 +102,13 @@ const CardSheet = (() => {
       SideEditor.open(map, target);
     } else show(map, target, saved);
   }
+  function remember() {
+    if (page) returns.set(page, {id, scroll:body.scrollTop});
+  }
   function enter() {
     if ((id && !alive(items.get(id))) || root !== page) { close(); return; }
     entering = true;
-    returns.set(page, {id, scroll:body.scrollTop});
+    remember();
     enterOutline(id);
   }
   function settle(target) {
@@ -153,7 +157,7 @@ const CardSheet = (() => {
   document.addEventListener('keydown', e => { if (!wide.matches && e.key === 'Escape' && !entering) close(); });
   new ResizeObserver(layout).observe($('#canvas'));
   window.addEventListener('resize', layout);
-  return {open, show, close, busy, afterRender, wide, target:() => id, hasReturn:map => returns.has(map)};
+  return {remember, open, show, close, busy, afterRender, wide, target:() => id, hasReturn:map => returns.has(map)};
 })();
 
 // A link can point back to the canvas page itself, with no hash change.

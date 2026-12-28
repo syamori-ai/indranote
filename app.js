@@ -129,6 +129,7 @@ function createOrRestoreDay(day) {
   return row;
 }
 function save(it) {
+  Tags.invalidate();
   let refreshDayControls = false;
   if (draft === it) {
     touch(it);
@@ -633,6 +634,7 @@ function node(it, heading = false, children) {
     slashCheck();
   });
   t.addEventListener('compositionend', () => setTimeout(slashCheck, 0));
+  Tags.bind(t);
   t.addEventListener('keydown', e => onKey(e, it.id, t));
   t.addEventListener('mousedown', e => editPainted(t, e));
   t.addEventListener('focus', () => {
@@ -697,7 +699,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.titleToggle, .resource, .web, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #cardGrid button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.titleToggle, .resource, .web, .tag, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #cardGrid button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);
@@ -844,7 +846,7 @@ function parseTitle(text) {
     part.bold = bold;
     return true;
   });
-  return {prefix, style, pairs, parts:visible};
+  return {prefix, style, pairs, parts:Tags.split(text, visible)};
 }
 function plainTitle(text) {
   if (!/^(?:#|>|---)|\*\*/.test(text)) return text;
@@ -854,7 +856,7 @@ const sourceOffsets = new WeakMap();
 function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
   delete t.dataset.painted;
   delete t.dataset.format;
-  if (!/^(?:#|>|---)|\*\*|https?:\/\//i.test(text) && !text.match(REF)) { t.textContent = text; return; }
+  if (!/^(?:>|---)|[#＃]|\*\*|https?:\/\//i.test(text) && !text.match(REF)) { t.textContent = text; return; }
   const {parts, style, pairs} = parseTitle(text);
   if (!style && !pairs.length && !parts.some(part => part.kind)) { t.textContent = text; return; }
   if (styled && style) t.dataset.format = style;
@@ -866,7 +868,10 @@ function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
     sourceOffsets.set(sp, {start, length:raw.length, whole:!!kind});
     if (!kind) { sp.textContent = raw; t.append(sp); continue; }
     sp.classList.add(kind);
-    if (kind === 'web') {
+    if (kind === 'tag') {
+      sp.textContent = raw;
+      onOutlineClick(sp, () => Search.tag(raw));
+    } else if (kind === 'web') {
       sp.textContent = webLabel(raw);
       if (urls) bindWebLink(sp, raw);
     } else {
@@ -885,7 +890,7 @@ function paint(t, text, {refs = true, urls = true, styled = true} = {}) {
 }
 // Measure before focus replaces the shortened labels with the original text.
 function editPainted(t, e) {
-  if (!t.dataset.painted || e.button !== 0 || e.target.closest('.web,.lnk,.emb')) return;
+  if (!t.dataset.painted || e.button !== 0 || e.target.closest('.web,.tag,.lnk,.emb')) return;
   const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
   const range = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
   const node = pos?.offsetNode || range?.startContainer, offset = pos?.offset ?? range?.startOffset;
@@ -1133,6 +1138,7 @@ function doAction(a) {
   if (a === 'kb') { document.activeElement && document.activeElement.blur(); finishHomeEdit(homeEditId); showTb(false); return; }
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
+  if (a === 'tag') return Tags.insert(focusId && elOf(focusId));
   if (a === 'br') { insertBreak(); return; }
   if (a === 'lnk' || a === 'emb') { openPicker(a); return; }
   if (a === 'cmd') {
@@ -1266,7 +1272,7 @@ const CMDS = [
 ];
 let cmd = null; // { id, start, end, sel, from: the last undo step before the menu opened }
 function cmdQuery(t) { const off = caret(t); const txt = t.textContent; if (!cmd || off <= cmd.start || !/[\/／]/.test(txt[cmd.start] || '')) return null; const q = txt.slice(cmd.start + 1, off); return /[\s\n]/.test(q) ? null : q; }
-function openCmd(id, start) { cmd = { id, start, end: start + 1, sel: 0, from: cmd && cmd.id === id && cmd.start === start ? cmd.from : undoStack.at(-1) }; fillCmd(''); $('#cmd').classList.add('on'); }
+function openCmd(id, start) { Tags.close(); cmd = { id, start, end: start + 1, sel: 0, from: cmd && cmd.id === id && cmd.start === start ? cmd.from : undoStack.at(-1) }; fillCmd(''); $('#cmd').classList.add('on'); }
 function closeCmd() { cmd = null; $('#cmd').classList.remove('on'); }
 function cmdMatches(q) { // best matches first: name, then a word that starts with q, then anything containing q
   q = (q || '').toLowerCase(); if (!q) return CMDS;
@@ -1499,7 +1505,10 @@ async function pull() {
     const loc = items.get(it.id);
     if (loc && loc.color == null) loc.color = it.color; // kept by a version before colours
     if (dirty.has(it.id)) return;                      // local change not sent yet wins
-    if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) items.set(it.id, it);
+    if (!loc || (it.updatedAt || '') > (loc.updatedAt || '')) {
+      items.set(it.id, it);
+      Tags.invalidate();
+    }
   });
   reviveDays();
   StatusMenu.validate();

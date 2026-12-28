@@ -94,14 +94,27 @@ const Search = (() => {
     const scroll = reset ? 0 : results.scrollTop;
     const previous = !reset && hits[selected]?.it.id;
     words = [...new Set(fold(input.value).split(/\s+/).filter(Boolean))];
+    const prefix = /\S$/.test(input.value) ? fold(input.value).split(/\s+/).at(-1) : '';
+    const rows = Tags.index().rows;
     if (words.length) {
       const active = [], finished = [];
       for (const hit of index) {
-        if (words.every(word => hit.key.includes(word))) (hit.finished ? finished : active).push(hit);
+        const matches = words.every(word => word.startsWith('#')
+          ? rows.get(hit.it.id)?.some(key => word === prefix ? key.startsWith(word) : key === word)
+          : hit.key.includes(word));
+        if (matches) (hit.finished ? finished : active).push(hit);
       }
       hits = active.concat(finished);
     } else hits = index.filter(hit => !dateOf(hit.it)).slice(0,10);
     const list = document.createDocumentFragment();
+    if (!words.length && Tags.index().list.length) {
+      list.append(element('h2','','タグ'));
+      for (const {label,count} of Tags.index().list) {
+        const choice = element('button','tagChoice',label + ' ' + count);
+        onOutlineClick(choice, () => tag(label));
+        list.append(choice);
+      }
+    }
     list.append(element('h2','', words.length ? hits.length + '件' : '最近'));
     if (!hits.length) list.append(element('h2','','見つかりません'));
     buttons = [];
@@ -127,8 +140,19 @@ const Search = (() => {
     results.scrollTop = scroll;
   }
 
-  function open() {
-    if (!$('#login').hidden || !$('#cardSheet').hidden || pickerOpen || Tasks.picking()) return;
+  function tag(label) {
+    input.value = label + ' ';
+    limit = 50;
+    if (isOpen()) {
+      input.focus();
+      draw(true);
+    } else {
+      open(true);
+      results.scrollTop = 0;
+    }
+  }
+  function open(fromTag = false) {
+    if (!$('#login').hidden || (!fromTag && !$('#cardSheet').hidden) || pickerOpen || Tasks.picking()) return;
     const active = document.activeElement;
     top = outlineFrame.scrollTop;
     editor = focusId && active === elOf(focusId) ? {id:focusId, offset:caret(active)} : null;
@@ -154,6 +178,8 @@ const Search = (() => {
     const it = items.get(id);
     if (!alive(it) || Tasks.inTrash(it)) { refresh(); return; }
     close(false);
+    Cards.suspendForSearch();
+    CardSheet.remember();
     Tasks.visit(id, parent => {
       SideEditor.rememberPanel();
       homeEditId = null;
@@ -210,7 +236,7 @@ const Search = (() => {
   }
   function init() {
     $('#searchButton').onmousedown = e => e.preventDefault();
-    $('#searchButton').onclick = open;
+    $('#searchButton').onclick = () => open();
     $('#searchClose').onclick = () => close();
     $('#searchClear').onclick = () => {
       input.value = '';
@@ -239,5 +265,5 @@ const Search = (() => {
       if (origin?.id === root && !origin.canvas) outlineFrame.scrollTop = origin.top;
     });
   }
-  return {init, isOpen, refresh, restoreView};
+  return {fold, tag, init, isOpen, refresh, restoreView};
 })();
