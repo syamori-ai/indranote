@@ -75,7 +75,10 @@ const Tags = (() => {
     if (!match || numeric(match[1].slice(1)) || /(?:\[\[(?:(?!\]\]).)*|\(\((?:(?!\)\)).)*)$/.test(prefix)) return;
     if (hash.test(text.charAt(end))) return;
     const key = Search.fold(match[1]);
-    const choices = index().list.filter(tag => tag.key.startsWith(key));
+    const {list, rows} = index();
+    // A pause while typing saves the unfinished tag: do not offer it back.
+    const own = rows.get(t.dataset.id)?.includes(key);
+    const choices = list.filter(tag => tag.key.startsWith(key) && !(own && tag.key === key && tag.count === 1));
     if (!choices.length) return;
     menu = {t, text, start:end-match[1].length, end, choices, selected:-1};
     (t === memo ? memo.parentElement : $('#tb')).append(box);
