@@ -262,7 +262,7 @@ const Tasks = (() => {
 
   const childUndo = new WeakMap();
   let lastCheck = 0;
-  function change(id, edit, row) {
+  function change(id, edit, row, repaint = refresh) {
     // A separate, dated copy may disappear above this group after a check.
     const group = row?.closest('section > .taskGroup');
     const anchor = group?.firstChild.dataset.task;
@@ -273,7 +273,7 @@ const Tasks = (() => {
     act(() => { touch(it); edit(it); save(it); });
     const step = undoStack.at(-1);
     const fields = Object.keys(before).filter(k => k !== 'updatedAt' && before[k] !== it[k]);
-    refresh(id);
+    repaint(id);
     if (anchor) {
       const first = $('#tasks').querySelector('section > .taskGroup > [data-task="' + CSS.escape(anchor) + '"]');
       const child = first?.parentElement.querySelector('[data-task="' + CSS.escape(id) + '"]');
@@ -295,7 +295,7 @@ const Tasks = (() => {
           save(current);
         });
       }
-      refresh(id);
+      repaint(id);
       const previous = chained && childUndo.get(undoStack.at(-1));
       if (previous) {
         lastCheck = Date.now();
@@ -397,5 +397,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, swiping: () => !!gesture, picking: () => !!picking};
+  return {change, indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, swiping: () => !!gesture, picking: () => !!picking};
 })();
