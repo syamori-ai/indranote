@@ -112,28 +112,56 @@ const CanvasStage = (() => {
       id => id !== it.id && shown.has(id) && !divider(shown.get(id).title));
     return short.trim() || !parts.length ? titleText({...it,title:short}) : titleText(it);
   }
+  // Keep rows with any additional data, including fields not shown on cards.
+  const basicFields = new Set(['id','parent','order','title','createdAt','updatedAt']);
+  function bareLink(row, target, children) {
+    return row.title.trim() === '[[' + target + ']]' && !children.has(row.id) &&
+      Object.entries(row).every(([key,value]) => basicFields.has(key) || value == null || value === '');
+  }
   function changeLine(a, b, removing) {
     if (a === b || mapId !== root || hashRoot() !== root) return;
     SideEditor.finish();
     // A pull can replace either row during pointer capture.
     const from = items.get(a), to = items.get(b);
     if (![from,to].every(it => alive(it) && it.parent === mapId && !divider(it.title) && shown.has(it.id))) return;
-    const changes = [];
+    const {children} = Tasks.indexRows();
+    const sources = card => [card, ...(children.get(card.id) || [])];
     if (removing) {
-      for (const [it,other] of [[from,to],[to,from]]) {
+      // Resolve both labels before rewriting either end.
+      const changes = [];
+      for (const [card,other] of [[from,to],[to,from]]) {
         const label = linkLabel(other.title);
-        const title = rewrite(it.title, links(it.title), id => id === other.id, label);
-        if (title !== it.title) changes.push([it,title]);
+        for (const row of sources(card)) {
+          const parts = links(row.title);
+          if (!parts.some(p => p.id === other.id)) continue;
+          if (row !== card && bareLink(row, other.id, children)) {
+            changes.push([row, {deletedAt:nowIso()}]);
+          } else {
+            const title = rewrite(row.title, parts, id => id === other.id, label);
+            changes.push([row, {title:title.trim() ? title : label}]);
+          }
+        }
       }
+      if (!changes.length) return;
+      act(() => {
+        for (const [row,patch] of changes) {
+          touch(row);
+          Object.assign(row, patch);
+          save(row);
+        }
+      });
     } else {
-      if (dateOf(from)) return;
-      if (links(from.title).some(p => p.id === b)) { toast('もうつながっています'); return; }
-      changes.push([from, from.title + (/\s$/.test(from.title) ? '' : ' ') + '[[' + b + ']]']);
+      if (sources(from).some(row => links(row.title).some(p => p.id === b))) {
+        toast('もうつながっています');
+        return;
+      }
+      const last = children.get(a)?.at(-1);
+      const row = blank(newId());
+      row.parent = a;
+      row.order = String(last ? num(last.order) + 1 : 1);
+      row.title = '[[' + b + ']]';
+      act(() => { touch(row); save(row); });
     }
-    if (!changes.length) return;
-    act(() => {
-      for (const [it,title] of changes) { touch(it); it.title = title; save(it); }
-    });
     render();
     toast(removing ? '線を消しました' : 'つなぎました', '元に戻す', undo);
   }
@@ -180,7 +208,8 @@ const CanvasStage = (() => {
     const pairs = new Map();
     for (const [id,from] of cards) {
       adjacent.set(id, new Set());
-      for (const {id:b} of links(from._raw)) {
+      if (from.classList.contains('divider')) continue;
+      for (const b of from._targets) {
         const to = cards.get(b);
         if (!to || to === from || to.classList.contains('divider')) continue;
         const key = [id,b].sort().join('/');
@@ -300,11 +329,14 @@ const CanvasStage = (() => {
     }
     const t = document.createElement('div'); t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
-    c._raw = it.title;
+    c._targets = new Set();
+    for (const row of [it, ...children]) {
+      for (const link of links(row.title)) c._targets.add(link.id);
+    }
     c._text = cardTitle(it); c.setAttribute('aria-label', c._text || '区切り線');
     const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
     c.replaceChildren(t, meta, h);
-    if (!divider(it.title) && !dateOf(it)) {
+    if (!divider(it.title)) {
       for (const side of ['top','right','bottom','left']) {
         const port = document.createElement('span');
         port.className = 'port ' + side;
