@@ -613,6 +613,8 @@ const CanvasStage = (() => {
   }
   function activate(tap) {
     const row = liveRow(tap.id);
+    // The click of the same tap must not land on the page or notice that follows.
+    suppressClick = true;
     if (!row || row.parent !== mapId || root !== mapId || hashRoot() !== mapId) return;
     finishNavigationEdit();
     if (tap.box && state(row) !== 'none') {
