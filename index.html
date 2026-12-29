@@ -220,10 +220,14 @@ body.connecting #cardSheet{visibility:hidden}
 .canvas-rest{float:right;margin:0 14px 0 4px}
 .canvas-children>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .canvas-meta:empty{display:none}
-.canvas-mark{color:var(--acc);font-weight:700}.canvas-due{color:var(--due)}
+.canvas-link{color:var(--acc);border-bottom:1px solid var(--link-line)}
+#canvas:not(.tiny) :is(.canvas-point,.canvas-point *,.canvas-link,.canvas-box){cursor:pointer}
+.canvas-mark>span+span{overflow:hidden;text-overflow:ellipsis}
+.canvas-box{flex:none;display:inline-block;width:16px;margin-right:8px;text-align:center;font:16px/14px sans-serif;vertical-align:middle}
+.canvas-mark{display:flex;align-items:center;min-width:0;flex:0 1 auto;white-space:nowrap;color:var(--acc);font-weight:700}.canvas-due{color:var(--due)}
 .canvas-strike{text-decoration:line-through;color:var(--finished)}
 .canvas-card[data-color]{background:var(--c)}.canvas-card[data-color] .canvas-strike{color:var(--secondary)}
-.canvas-sized{gap:2px;padding:4px 8px}
+.canvas-sized{gap:2px;padding:3px 8px}
 .canvas-sized .canvas-title{min-height:0;flex:1;overflow:hidden}
 .canvas-sized .canvas-meta{max-height:14px;overflow:hidden;flex-wrap:nowrap;white-space:nowrap}
 .canvas-handle{position:absolute;right:0;bottom:0;width:min(var(--handle),50%);height:min(var(--handle),50%);cursor:nwse-resize}
@@ -585,15 +589,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=44"></script>
-<script src="pins.js?v=44"></script>
-<script src="sheet.js?v=44"></script>
-<script src="tasks.js?v=44"></script>
-<script src="tags.js?v=44"></script>
-<script src="search.js?v=44"></script>
-<script src="memo.js?v=44"></script>
-<script src="status.js?v=44"></script>
-<script src="cards.js?v=44"></script>
-<script src="app.js?v=44"></script>
+<script src="canvas.js?v=45"></script>
+<script src="pins.js?v=45"></script>
+<script src="sheet.js?v=45"></script>
+<script src="tasks.js?v=45"></script>
+<script src="tags.js?v=45"></script>
+<script src="search.js?v=45"></script>
+<script src="memo.js?v=45"></script>
+<script src="status.js?v=45"></script>
+<script src="cards.js?v=45"></script>
+<script src="app.js?v=45"></script>
 </body>
 </html>

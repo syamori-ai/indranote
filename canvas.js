@@ -60,11 +60,46 @@ const CanvasStage = (() => {
     return (index.get(id) || []).map(it => it.id === edit?.id ? edit : it)
       .filter(it => it.title.trim() || index.has(it.id));
   }
-  function titleText(it) {
-    return (it.title.trim() ? plainTitle(it.title) : '（無題）').replace(/\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g, (_, a, b) => {
-      const ref = items.get(a || b);
-      return alive(ref) ? linkLabel(ref.title) : '（削除済み）';
-    });
+  function liveRow(id) {
+    const row = items.get(id);
+    return alive(row) && !Tasks.inTrash(row) ? row : null;
+  }
+  // Keep label offsets in the displayed string, including after whitespace folding.
+  function caption(it, small = false) {
+    const title = it.title.trim() ? plainTitle(it.title) : '（無題）';
+    const targets = new Set(links(title).map(link => link.start));
+    let text = '', pos = 0;
+    const spans = [];
+    function append(value) {
+      if (small) value = value.replace(/\s+/g, ' ').replace(/^ /, !text || text.endsWith(' ') ? '' : ' ');
+      text += value;
+    }
+    for (const match of title.matchAll(REF)) {
+      append(title.slice(pos, match.index));
+      const id = match[1] || match[2], ref = items.get(id), start = text.length;
+      append(alive(ref) ? linkLabel(ref.title) : '（削除済み）');
+      if (targets.has(match.index) && liveRow(id))
+        spans.push({start, end:text.length, id, source:it.id});
+      pos = match.index + match[0].length;
+    }
+    append(title.slice(pos));
+    return {text:small ? text.trimEnd() : text, spans};
+  }
+  function paintCaption(node, {text, spans}, limit = text.length) {
+    let pos = 0;
+    if (!spans.length) { node.textContent = text.slice(0, limit) + (limit < text.length ? '…' : ''); return; }
+    node.replaceChildren();
+    for (const span of spans) {
+      if (span.start >= limit) break;
+      const link = document.createElement('span');
+      link.className = 'canvas-link';
+      link.dataset.target = span.id;
+      link.dataset.source = span.source;
+      link.textContent = text.slice(span.start, Math.min(limit, span.end));
+      node.append(text.slice(pos, span.start), link);
+      pos = span.end;
+    }
+    node.append(text.slice(pos, limit), limit < text.length ? '…' : '');
   }
   // Derived only from the currently visible rows. Keep source offsets intact.
   let shown = new Map(), selected, layer, marker, removeButton;
@@ -110,7 +145,7 @@ const CanvasStage = (() => {
     const parts = links(it.title);
     const short = rewrite(it.title, parts.filter(p => p.tail),
       id => id !== it.id && shown.has(id) && !divider(shown.get(id).title));
-    return short.trim() || !parts.length ? titleText({...it,title:short}) : titleText(it);
+    return short.trim() || !parts.length ? caption({...it,title:short}) : caption(it);
   }
   // Keep rows with any additional data, including fields not shown on cards.
   const basicFields = new Set(['id','parent','order','title','createdAt','updatedAt']);
@@ -255,7 +290,7 @@ const CanvasStage = (() => {
     card.querySelector('.canvas-children')?.remove();
     const inline = card.querySelector('.canvas-inline');
     if (inline) inline.hidden = false;
-    tx.textContent = card._text;
+    paintCaption(tx, card._caption);
     card.classList.toggle('canvas-sized', p.h != null);
     if (p.h != null && inline && !card.classList.contains('divider')) {
       const available = tx.clientHeight;
@@ -281,14 +316,14 @@ const CanvasStage = (() => {
       }
     }
     if (p.h != null && tx.scrollHeight > tx.clientHeight) {
-      const chars = Array.from(card._text);
+      const chars = Array.from(card._caption.text);
       let lo = 0, hi = chars.length;
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         tx.textContent = chars.slice(0, mid).join('') + '…';
         if (tx.scrollHeight <= tx.clientHeight) lo = mid; else hi = mid - 1;
       }
-      tx.textContent = chars.slice(0, lo).join('') + '…';
+      paintCaption(tx, card._caption, chars.slice(0, lo).join('').length);
     }
   }
   function positionCard(card, p) {
@@ -308,7 +343,13 @@ const CanvasStage = (() => {
     if (s !== 'none') {
       const label = StatusMenu.label(it);
       const m = document.createElement('span'); m.className = 'canvas-mark';
-      m.textContent = (s === 'done' ? '☑ ' : s === 'cancel' ? '× ' : '□ ') + label; meta.append(m);
+      const box = document.createElement('span');
+      box.className = 'canvas-box';
+      box.textContent = s === 'done' ? '☑' : s === 'cancel' ? '×' : '□';
+      const name = document.createElement('span');
+      name.textContent = label;
+      m.append(box, name);
+      meta.append(m);
     }
     if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
     if (children.length) {
@@ -319,7 +360,7 @@ const CanvasStage = (() => {
       for (const child of children) {
         if (!child.title.trim() || divider(child.title)) continue;
         const name = document.createElement('span');
-        name.textContent = titleText(child).replace(/\s+/g, ' ').trim();
+        paintCaption(name, caption(child, true));
         if (!name.textContent) continue;
         if (['done','cancel'].includes(state(child))) name.className = 'canvas-strike';
         inline.append(inline.childElementCount ? '・' : '', name);
@@ -333,7 +374,7 @@ const CanvasStage = (() => {
     for (const row of [it, ...children]) {
       for (const link of links(row.title)) c._targets.add(link.id);
     }
-    c._text = cardTitle(it); c.setAttribute('aria-label', c._text || '区切り線');
+    c._caption = cardTitle(it); c.setAttribute('aria-label', c._caption.text || '区切り線');
     const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
     c.replaceChildren(t, meta, h);
     if (!divider(it.title)) {
@@ -520,6 +561,76 @@ const CanvasStage = (() => {
     drag = null;
   }
   let first = null, suppressClick = false;
+  // Compare screen-space distances only on the pressed card. A wrapped link
+  // has one rectangle per line. The inline preview may be clipped by CSS.
+  function pick(card, x, y) {
+    if (!card || viewport.classList.contains('tiny') || card.classList.contains('divider')) return;
+    let best = Infinity, result;
+    const label = card.querySelector('.canvas-mark span + span')?.getBoundingClientRect();
+    const onLabel = label && x >= label.left && x <= label.right && y >= label.top && y <= label.bottom;
+    function offer(distance, action) {
+      if (distance < best) { best = distance; result = action; }
+    }
+    for (const node of card.querySelectorAll('.canvas-link,.canvas-box,.port,.canvas-handle')) {
+      const box = node.matches('.canvas-box');
+      const clip = node.closest('.canvas-inline,.canvas-children>div');
+      const bounds = clip?.getBoundingClientRect();
+      for (const r of node.getClientRects()) {
+        if (!r.width || !r.height) continue;
+        if (node.matches('.port,.canvas-handle')) {
+          if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+          const port = node.matches('.port');
+          const cx = port ? r.left+r.width/2 : r.right-8;
+          const cy = port ? r.top+r.height/2 : r.bottom-8;
+          offer(Math.hypot(x-cx,y-cy), port ? {port:node} : {resize:true});
+          continue;
+        }
+        if (onLabel) continue;
+        const right = clip ? Math.min(r.right, bounds.right -
+          (clip.scrollWidth > clip.clientWidth ? 11 * view.scale : 0)) : r.right;
+        if (right <= r.left) continue;
+        const dx = Math.max(0, r.left-x, x-right), dy = Math.max(0, r.top-y, y-r.bottom);
+        if (box) {
+          if (Math.abs(x-r.left-r.width/2) <= Math.max(15,r.width/2) &&
+              Math.abs(y-r.top-r.height/2) <= Math.max(15,r.height/2))
+            offer(Math.hypot(dx,dy), {tap:{box:true,id:card.dataset.id}});
+        } else if (dx <= (clip ? 6 : 0) && dy <= (clip ? 10 : 0)) {
+          offer(Math.hypot(dx,dy), {tap:{id:card.dataset.id, target:node.dataset.target, source:node.dataset.source}});
+        }
+      }
+    }
+    // Expanded padding must not take a tap on ordinary title or due text.
+    if (result?.tap && best > 0) {
+      const range = document.createRange();
+      for (const text of card.querySelectorAll('.canvas-title,.canvas-due,.canvas-rest')) {
+        range.selectNodeContents(text);
+        for (const r of range.getClientRects()) {
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
+        }
+      }
+    }
+    return result;
+  }
+  function activate(tap) {
+    const row = liveRow(tap.id);
+    if (!row || row.parent !== mapId || root !== mapId || hashRoot() !== mapId) return;
+    finishNavigationEdit();
+    if (tap.box && state(row) !== 'none') {
+      Tasks.change(row.id, toggleBox, null, () => render());
+      return;
+    }
+    const source = tap.source && liveRow(tap.source);
+    if (tap.target && tap.target !== mapId && liveRow(tap.target) && source &&
+        (source === row || source.parent === row.id) && links(source.title).some(l => l.id === tap.target)) {
+      remember();
+      CardSheet.close();
+      location.hash = encodeURIComponent(tap.target);
+      return;
+    }
+    const card = [...world.children].find(c => c.dataset.id === row.id);
+    if (card) CardSheet.open(mapId, card);
+  }
+  const presses = new WeakMap();
   // The panel can cover the original screen point before the next press.
   function intercept(e) {
     suppressClick = false;
@@ -528,7 +639,7 @@ const CanvasStage = (() => {
     deselect();
     const hit = first;
     first = null;
-    if (e.target.closest('.port,.wire-hit')) return;
+    if (presses.get(e)?.tap || e.target.closest('.port,.wire-hit')) return;
     if (hit?.empty) {
       if (!busy() && e.button === 0 && e.pointerType === hit.type && hit.map === mapId &&
           e.timeStamp - hit.time <= 400 && Math.hypot(e.clientX-hit.x, e.clientY-hit.y) <= (hit.type === 'touch' ? 20 : 5) &&
@@ -577,7 +688,8 @@ const CanvasStage = (() => {
     const target = exact && (exact.edge || e.target.closest('.port')) ? exact : e.target;
     const hit = target.closest('.canvas-card');
     const card = hit && !hit.isConnected ? [...world.children].find(c => c.dataset.id === hit.dataset.id) : hit;
-    const port = target.closest('.port');
+    const action = presses.get(e);
+    const port = action?.port || (!action && target.closest('.port'));
     if (port && card) {
       const a = center(card);
       const x = a.x + (port.matches('.left') ? -a.w : port.matches('.right') ? a.w : 0);
@@ -589,7 +701,8 @@ const CanvasStage = (() => {
     }
     const base = card && placementOf(card.dataset.id);
     drag = {edge:target.edge, time:e.timeStamp, clientX:e.clientX, clientY:e.clientY, id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
-      resize:!!(base && target.closest('.canvas-handle')), w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
+      tap:action?.tap, resize:!!(base && (action ? action.resize : target.closest('.canvas-handle'))),
+      w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -649,6 +762,7 @@ const CanvasStage = (() => {
         }
         else if (!d.moved) {
           if (d.edge) select(d.edge,d.start);
+          else if (d.tap) activate(d.tap);
           else if (d.hit) enter(d.hit);
           else if (d.card) {
             if (!d.resize && e.pointerType === 'mouse' && CardSheet.wide.matches) {
@@ -691,6 +805,14 @@ const CanvasStage = (() => {
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') { deselect(); cancelLine(); }
     }, true);
+    // Before the memo's document capture listener can rebuild the cards.
+    window.addEventListener('pointerdown', e => {
+      const exact = e.pointerType === 'touch' && document.elementFromPoint(e.clientX, e.clientY);
+      if (exact?.edge) return;
+      const card = (exact || e.target).closest('.canvas-card');
+      const action = pick(card, e.clientX, e.clientY);
+      if (action) presses.set(e, action);
+    }, true);
     document.addEventListener('pointerdown', intercept, true);
     document.addEventListener('click', e => {
       if (!suppressClick || !e.detail) return;
@@ -701,6 +823,22 @@ const CanvasStage = (() => {
     document.addEventListener('wheel', () => { first = null; }, {capture:true, passive:true});
     viewport.addEventListener('pointerdown',down);
     viewport.addEventListener('pointermove',move);
+    // Hover follows the same expanded hit areas, including under a handle.
+    let hover;
+    function clearHover() {
+      hover?.classList.remove('canvas-point');
+      hover = null;
+    }
+    viewport.addEventListener('pointerleave', clearHover);
+    viewport.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse' || pointers.size) return;
+      const card = e.target.closest('.canvas-card');
+      const next = pick(card, e.clientX, e.clientY)?.tap ? card : null;
+      if (hover === next) return;
+      clearHover();
+      hover = next;
+      hover?.classList.add('canvas-point');
+    });
     viewport.addEventListener('pointerup',e=>end(e,false));
     viewport.addEventListener('pointercancel',e=>end(e,true));
     viewport.addEventListener('lostpointercapture',e=>end(e,true));
