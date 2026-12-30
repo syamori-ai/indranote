@@ -405,8 +405,14 @@ function drawPageHeading(canvasMode, day) {
   }
   barTitle.textContent = label;
   pageTitle.textContent = label;
+  const wasHidden = pageTitle.hidden;
   pageTitle.hidden = canvasMode || $('#viewBar').hidden;
   if (pageTitle.hidden) barTitle.classList.remove('covered');
+  else if (wasHidden) {
+    // Hidden and shown again within one frame leaves the ratio unchanged: ask for a fresh report.
+    titleObserver.unobserve(pageTitle);
+    titleObserver.observe(pageTitle);
+  }
 }
 let renderedRoot, renderedOutline, restoringFocus = false;
 let taskScroll = 0;
