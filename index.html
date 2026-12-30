@@ -78,8 +78,8 @@ header,#kb{touch-action:none}
 header{position:relative;flex:none;height:var(--head);box-shadow:0 2px 5px var(--header-shadow);z-index:5;display:flex;align-items:center;gap:5px;padding:env(safe-area-inset-top) 8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 header h1{min-width:0;font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{flex:none;min-width:40px;height:40px;white-space:nowrap;color:var(--acc);font:inherit;font-size:14px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:0 6px}
-#crumbs{min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none;font-size:14px;color:var(--sub)}
-#crumbs a{color:var(--acc);text-decoration:none}
+#crumbs{flex:1;min-width:0;white-space:nowrap;overflow:hidden;font-size:14px;color:var(--sub)}
+#crumbs a{display:block;line-height:40px;overflow:hidden;text-overflow:ellipsis;color:var(--acc);text-decoration:none}
 #sync{flex:none;white-space:nowrap;font-size:12px;color:var(--sub)}
 #sync[role="img"]{width:16px;text-align:center;color:var(--acc)}
 #btnForward:disabled{opacity:.35;cursor:default}
@@ -173,8 +173,15 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #login button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:var(--on-accent)}
 
 /* Canvas stage 1 (outline styles above stay untouched). */
-#viewBar{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 10px;min-height:46px;background:var(--bg)}
-#dayNav{display:flex;gap:4px}
+#viewBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;padding:3px 10px;min-height:46px;background:var(--bg)}
+#dayNav{display:flex;gap:4px;flex:none}
+#pageTitle{order:1;flex:0 0 100%;min-width:0;margin:0;font-size:22px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+#crumbs[hidden]+#pageTitle{order:0;flex:1}
+#title.covered{opacity:0}
+#btnConn{color:#a11924;border-color:#cb434b;background:#fff0f0}
+@media(prefers-color-scheme:dark){
+  #btnConn{color:#ffbaba;border-color:#ee8383;background:#482329}
+}
 #dayNav{margin-left:auto}
 #viewBar[hidden],#viewBar [hidden],#canvas[hidden],#canvasEmpty[hidden]{display:none}
 #viewBar button,#dayCalendar{display:grid;place-items:center;min-width:40px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--sub);font:inherit;font-size:14px}
@@ -501,6 +508,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 <div class="scroll-frame" id="outlineFrame">
 <div id="viewBar" hidden>
 <div id="crumbs"></div>
+<h2 id="pageTitle" hidden></h2>
 <div id="dayNav" aria-label="日付の移動">
 <button type="button" id="dayBack" aria-label="前の日" title="前の日" hidden>‹</button>
 <button type="button" id="dayNext" aria-label="次の日" title="次の日" hidden>›</button>
@@ -589,15 +597,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=45"></script>
-<script src="pins.js?v=45"></script>
-<script src="sheet.js?v=45"></script>
-<script src="tasks.js?v=45"></script>
-<script src="tags.js?v=45"></script>
-<script src="search.js?v=45"></script>
-<script src="memo.js?v=45"></script>
-<script src="status.js?v=45"></script>
-<script src="cards.js?v=45"></script>
-<script src="app.js?v=45"></script>
+<script src="canvas.js?v=46"></script>
+<script src="pins.js?v=46"></script>
+<script src="sheet.js?v=46"></script>
+<script src="tasks.js?v=46"></script>
+<script src="tags.js?v=46"></script>
+<script src="search.js?v=46"></script>
+<script src="memo.js?v=46"></script>
+<script src="status.js?v=46"></script>
+<script src="cards.js?v=46"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>
