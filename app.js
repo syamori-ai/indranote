@@ -315,6 +315,7 @@ function updateViewBar(canvasMode) {
   updateForward();
   $('#viewBar').hidden = signedOut || !root || root === Tasks.page || root === Cards.page;
   const day = dateFromId(root) || dateOf(items.get(root));
+  drawPageHeading(canvasMode, day);
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
   dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day;
@@ -381,6 +382,38 @@ let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 const outlineFrame = $('#outlineFrame');
+
+const pageTitle = $('#pageTitle'), barTitle = $('#title');
+const titleObserver = new IntersectionObserver(entries => {
+  // At zero overlap the edges can still touch (isIntersecting is true).
+  const last = entries[entries.length - 1];
+  barTitle.classList.toggle('covered', !pageTitle.hidden && last.intersectionRatio > 0);
+}, {root:outlineFrame, threshold:[0, 0.000001]});
+titleObserver.observe(pageTitle);
+
+function drawPageHeading(canvasMode, day) {
+  const item = items.get(root);
+  const label = root === Cards.page ? 'カード' : root === Tasks.page ? 'タスク'
+    : alive(item) ? linkLabel(item.title) : dateFromId(root) || 'INDRANOTE';
+  const crumbs = $('#crumbs');
+  crumbs.hidden = !!day || $('#viewBar').hidden;
+  if (!crumbs.hidden) {
+    const parent = items.get(item?.parent);
+    const link = crumbs.firstElementChild || crumbs.appendChild(document.createElement('a'));
+    link.href = parent ? '#' + encodeURIComponent(parent.id) : '#';
+    link.textContent = '../' + (parent ? linkLabel(parent.title) : 'ホーム');
+  }
+  barTitle.textContent = label;
+  pageTitle.textContent = label;
+  const wasHidden = pageTitle.hidden;
+  pageTitle.hidden = canvasMode || $('#viewBar').hidden;
+  if (pageTitle.hidden) barTitle.classList.remove('covered');
+  else if (wasHidden) {
+    // Hidden and shown again within one frame leaves the ratio unchanged: ask for a fresh report.
+    titleObserver.unobserve(pageTitle);
+    titleObserver.observe(pageTitle);
+  }
+}
 let renderedRoot, renderedOutline, restoringFocus = false;
 let taskScroll = 0;
 if (root === Tasks.page) {
@@ -536,14 +569,6 @@ function render(keepHomeCaret = true) {
     for (const it of top) list.appendChild(node(it, false, index.children));
     if (!card && parent && !virtualDay) list.appendChild(backlinks(parent));
   }
-  // breadcrumbs
-  const cr = $('#crumbs'); cr.textContent = '';
-  if (root && !listPage) {
-    const path = []; let p = virtualDay ? { id: root, title: virtualDay } : items.get(root); while (p) { path.unshift(p); p = items.get(p.parent); }
-    const home = document.createElement('a'); home.href = '#'; home.textContent = 'ホーム'; cr.appendChild(home);
-    for (const q of path) { cr.append(' › '); const a = document.createElement('a'); a.href = '#' + encodeURIComponent(q.id); a.textContent = linkLabel(q.title); cr.appendChild(a); }
-  }
-  $('#title').textContent = root === Cards.page ? 'カード' : listPage ? 'タスク' : virtualDay || (root ? linkLabel(items.get(root).title) : 'INDRANOTE');
   if (canvasMode) CanvasStage.draw(root, index.children);
   SideEditor.draw();
   if (card) Cards.heading();
@@ -1667,7 +1692,16 @@ async function sync() {
     setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');
     if (!Cards.afterSync() && !selectingDue()) {
       CanvasStage.requestRender();
-      if (document.activeElement?.matches('#list .t')) Tasks.draw();
+      // An active editor skips render(). Refresh only the heading and keep the row in place.
+      if (document.activeElement?.matches('#list .t')) {
+        if (!$('#viewBar').hidden) {
+          const height = pageTitle.offsetHeight;
+          drawPageHeading(document.body.classList.contains('canvas-mode'), dateFromId(root) || dateOf(items.get(root)));
+          const delta = pageTitle.offsetHeight - height;
+          if (delta && outlineFrame.scrollTop > 0) outlineFrame.scrollTop += delta;
+        }
+        Tasks.draw();
+      }
     }
     Pins.draw();
     Search.refresh();
