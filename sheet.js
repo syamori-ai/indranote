@@ -205,12 +205,12 @@ const SideEditor = (() => {
     if (cmd) closeCmd();
     if (focusId) flushText(focusId);
     if (panel.contains(document.activeElement)) document.activeElement.blur();
-    if (creating?.id === current.id) finishCard();
+    if (creating?.id === current.id && !creating.inline) finishCard();
     focusId = homeEditId = null;
     showTb(false);
   }
   function open(map, id) {
-    if (!valid(id)) return;
+    if (!valid(id) || !lsGet('in.rightSide',false)) return;
     finish();
     current = {map, id, stack:[], scroll:0};
     if (isDraft(id)) { focusId = id; focusOff = 0; }
@@ -244,23 +244,38 @@ const SideEditor = (() => {
     $('#canvas').before(outlineFrame);
     $('#picker').before($('#tb'));
   }
+  function follow(id) {
+    if (!current || current.id === id) return false;
+    finish();
+    current = {map:root,id,stack:[],scroll:0};
+    return true;
+  }
+  const toggle = document.querySelector('#rightSide');
+  toggle.onclick = () => {
+    if (current) return close();
+    lsSet('in.rightSide',true);
+    render();
+  };
   function close() {
+    lsSet('in.rightSide',false);
+    returns.clear();
     detach();
     render();
   }
   function prepare(map) {
     if (current && current.map !== map) detach();
-    if (map == null || !wide.matches) return;
+    toggle.hidden = !map || !wide.matches;
+    toggle.setAttribute('aria-expanded',String(lsGet('in.rightSide',false)));
+    if (toggle.hidden || !lsGet('in.rightSide',false)) return;
     if (!current && returns.has(map)) {
       current = returns.get(map);
       returns.delete(map);
     }
-    if (!current) return;
+    current ||= {map,id:CanvasStage.selected(map),stack:[],scroll:0};
     current.stack = current.stack.filter(valid);
     if (!valid(current.id)) {
       finish();
-      if (!current.stack.length) { detach(); return; }
-      current.id = current.stack.pop();
+      current.id = current.stack.pop() || map;
       current.scroll = 0;
     }
     if (panel.hidden) {
@@ -340,9 +355,7 @@ const SideEditor = (() => {
     e.preventDefault();
     if (pickerOpen) closePicker(true);
     else if (cmd) closeCmd();
-    else if (isDraft(current.id)) close();
     else if (document.activeElement.closest('.t, #tb')) finish();
-    else close();
   });
   const maxWidth = () => innerWidth - $('#canvas').getBoundingClientRect().left - 360;
   function layout() {
@@ -378,13 +391,15 @@ const SideEditor = (() => {
   wide.addEventListener('change', () => {
     if (current && !wide.matches) {
       const {id, map} = current;
-      close();
+      detach();
+      render();
       CardSheet.show(map, id);
     } else if (wide.matches && !$('#cardSheet').hidden) {
       const id = CardSheet.target();
       CardSheet.close();
-      open(root, id);
-    }
+      render();
+      if (id) CanvasStage.select(id);
+    } else render();
   });
-  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel};
+  return {follow, active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel};
 })();
