@@ -472,7 +472,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 #canvas .writing{cursor:text;max-width:360px}
 #canvas .writing .t{user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;min-width:72px;max-width:330px}
 #mapCount,#mapTasks{position:fixed;z-index:11}
-#mapCount{width:42px;height:42px;padding:0;background:none;border:0;cursor:pointer;touch-action:manipulation}
+#mapCount{z-index:8;width:42px;height:42px;padding:0;background:none;border:0;cursor:pointer;touch-action:manipulation}
 #mapCount::after{content:attr(data-count);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--surface);font:bold 13px system-ui}
 #mapCount.late::after{background:var(--overdue)}
 #mapTasks{box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px 6px 10px;box-shadow:0 4px 18px var(--shadow);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}

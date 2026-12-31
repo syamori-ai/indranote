@@ -191,7 +191,11 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
   if (snap.mapSelection) {
     const {map, select, inverse} = snap.mapSelection;
     back.mapSelection = {map, select:inverse, inverse:select};
-    if (root === map && !$('#canvas').hidden && !CanvasStage.editing()) CanvasStage.select(select);
+    if (root === map && !$('#canvas').hidden && !CanvasStage.editing()) {
+      CanvasStage.select(select);
+      // The sidebar shows the selected row, but only once that row is back.
+      if (alive(items.get(select))) SideEditor.follow(select);
+    }
   }
   if (snap.statusAction) back.statusAction = snap.statusAction;
   return back;

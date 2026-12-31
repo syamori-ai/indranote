@@ -675,6 +675,7 @@ const CanvasStage = (() => {
   }
   function deleteSelected(n) {
     if (!n?.parent || !liveRow(n.id) || dateOf(items.get(n.id)) || creating) return;
+    finishNavigationEdit(); // text still waiting in the sidebar
     const siblings = n.parent.children, at = siblings.indexOf(n);
     const next = (siblings[at+1] || siblings[at-1] || n.parent).id;
     act(() => {
@@ -684,6 +685,7 @@ const CanvasStage = (() => {
     const step = undoStack.at(-1), count = step.size - 1;
     first = null;
     select(next);
+    SideEditor.follow(next);
     render();
     toast((count ? '中の' + count + '件も一緒に、' : '') + 'ゴミ箱へ移しました', '元に戻す', () => {
       if (undoStack.at(-1) === step) undo();
@@ -708,7 +710,7 @@ const CanvasStage = (() => {
         Search.isOpen() || StatusMenu.active() || pickerOpen || cmd || e.altKey || e.ctrlKey) return;
     const current=nodes.get(session.selected);
     if (deleting) {
-      if (e.metaKey || e.shiftKey || Tasks.picking() || SideEditor.active() ||
+      if (e.metaKey || e.shiftKey || Tasks.picking() ||
           !$('#mapTasks').hidden || $('#tagMenu').classList.contains('on') || busy()) return;
       e.preventDefault();
       if (!e.repeat) deleteSelected(current);
@@ -807,7 +809,7 @@ const CanvasStage = (() => {
     const check=box && !e.target.closest('.canvas-title,.canvas-due,.canvas-mark span+span') &&
       Math.abs(e.clientX-box.left-box.width/2)<=15 && Math.abs(e.clientY-box.top-box.height/2)<=15;
     drag={id:e.pointerId,start:p,x:view.x,y:view.y,item:card?.dataset.id,
-      tag:!!e.target.closest('.canvas-tag'),fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
+      fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -858,7 +860,6 @@ const CanvasStage = (() => {
         return;
       }
     }
-    if (d.tag && n) return follow(n.id);
     if (!twice) first={item:d.item,time:e.timeStamp,...d.start};
     if (!n) {
       follow(null);
