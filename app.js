@@ -154,14 +154,13 @@ function save(it) {
   }
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
   if (newCard) {
-    CanvasStage.scheduleCards();
     $('#panelEnter').disabled = false;
     creating.parent = it.parent;
   }
   if (refreshDayControls) updateViewBar(CanvasStage.mode(root) === 'canvas');
   Pins.changed();
   Tasks.changed();
-  if (SideEditor.active()) CanvasStage.scheduleCards();
+  if (SideEditor.active() || creating) CanvasStage.scheduleCards();
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();

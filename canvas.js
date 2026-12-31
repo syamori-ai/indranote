@@ -8,7 +8,6 @@ function layoutMindMap(root, sides) {
     n.height = Math.max(n.h, stack(n.children));
   }
   measure(root);
-  const groups = [[], []];
   if (!sides.size) {
     let sum = 0, best = Infinity, split = 0;
     const total = stack(root.children) + gap;
@@ -19,20 +18,10 @@ function layoutMindMap(root, sides) {
     });
     root.children.forEach((n,i) => sides.set(n.id, i < split ? 1 : -1));
   }
-  const pending = [];
-  // Preserve the insertion order even if a sync prepends a new row in Sort_Order.
-  const available = new Map(root.children.map(n => [n.id,n]));
-  for (const [id, side] of sides) {
-    const n = available.get(id);
-    if (n) groups[side === 1 ? 0 : 1].push(n);
-  }
-  for (const n of root.children) if (!sides.has(n.id)) pending.push(n);
-  const heights = groups.map(stack);
-  for (const n of pending) {
-    const i = heights[0] <= heights[1] ? 0 : 1;
-    sides.set(n.id, i ? -1 : 1);
-    heights[i] += n.height + (groups[i].length ? gap : 0);
-    groups[i].push(n);
+  // Rows keep their side, but each side always follows Sort_Order.
+  const group = side => root.children.filter(n => sides.get(n.id) === side);
+  for (const n of root.children) {
+    if (!sides.has(n.id)) sides.set(n.id, stack(group(1)) <= stack(group(-1)) ? 1 : -1);
   }
   root.x = root.y = 0;
   function place(parent, list, side) {
@@ -45,8 +34,8 @@ function layoutMindMap(root, sides) {
       y += n.height + gap;
     }
   }
-  place(root, groups[0], 1);
-  place(root, groups[1], -1);
+  place(root, group(1), 1);
+  place(root, group(-1), -1);
 }
 
 const CanvasStage = (() => {
@@ -395,6 +384,10 @@ const CanvasStage = (() => {
     }
     world.replaceChildren(fragment);
     for (const n of nodes.values()) { n.w=n.card.offsetWidth; n.h=n.card.offsetHeight; }
+    // Split afresh on opening a page whose rows changed since the last split.
+    const order=centre.children.map(n=>n.id).join();
+    if (entering && order!==session.order) session.sides.clear();
+    if (!session.sides.size) session.order=order;
     layoutMindMap(centre,session.sides);
     let w=0,h=0;
     for (const n of nodes.values()) {
@@ -435,6 +428,14 @@ const CanvasStage = (() => {
     const half=n.h*view.scale/2;
     if (x+n.w*view.scale/2<0 || x-n.w*view.scale/2>viewport.clientWidth || y+half<0 || y-half>bottom) {
       button.hidden=true;
+      return;
+    }
+    // With a mouse, sit on the row's own top edge: it must not cover the next row to click.
+    const small=CardSheet.wide.matches;
+    button.classList.toggle('small',small);
+    if (small) {
+      button.style.left=clamp(x-58,4,viewport.clientWidth-120)+'px';
+      button.style.top=(y-half-18>=4 ? y-half-18 : y+half-6)+'px';
       return;
     }
     button.style.left=clamp(x-80,4,viewport.clientWidth-164)+'px';
@@ -582,7 +583,7 @@ const CanvasStage = (() => {
       anchor=n;
       folds[n.id]=!n.open;
       lsSet('in.mapFolds',folds);
-      draw(root);
+      scheduleCards(); // includes text that is still waiting to be saved
       return;
     }
     if (n && !viewport.classList.contains('tiny')) {
