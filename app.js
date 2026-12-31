@@ -605,7 +605,7 @@ function announceHiddenDay(id, date) {
   toast(date + ' は、当日までホームに出ません', '開く', () => { location.hash = encodeURIComponent(id); });
 }
 function renderAfterHomeAction(ids, keepHomeCaret = false) {
-  CanvasStage.refreshEdit();
+  CanvasStage.refreshEdit(keepHomeCaret);
   let hiddenId, date;
   if (!SideEditor.target()) for (const id of ids) {
     if (id === homeEditId || !elOf(id)) continue;
@@ -1346,6 +1346,14 @@ function insertBreak() { // a line break inside the same row (Logseq: soft line 
 // calendar button: a real date input lies over the button, so iPhone opens its own date picker
 const dueInput = $('#dueIn');
 dueInput.addEventListener('focus', () => { const it = editableItem(focusId); dueInput.dataset.id = focusId || ''; dueInput.value = it && it.due || ''; });
+// Return to the card being written after choosing a date.
+dueInput.addEventListener('keydown', e => {
+  if (CanvasStage.editing() && !e.isComposing && ['Enter','Escape'].includes(e.key)) { e.preventDefault(); dueInput.blur(); }
+});
+dueInput.addEventListener('blur', () => setTimeout(() => {
+  const edit = CanvasStage.editing();
+  if (edit && document.activeElement === document.body) focusItem(edit.id, null);
+}, 0));
 dueInput.addEventListener('change', () => {
   const it = editableItem(dueInput.dataset.id); if (!it) return; const v = dueInput.value;
   if (!v && isDraft(it.id)) return;
@@ -1544,7 +1552,7 @@ function runCmd(c) {
 }
 function showTb(on) {
   $('#tb').classList.toggle('on', on);
-  $('#tb').classList.toggle('editing-title', on && SideEditor.editingTitle(focusId));
+  $('#tb').classList.toggle('editing-title', on && (!!CanvasStage.editing() || SideEditor.editingTitle(focusId)));
 }
 
 if (window.visualViewport) {

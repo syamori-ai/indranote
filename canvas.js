@@ -394,13 +394,20 @@ const CanvasStage = (() => {
     else startEdit(id,true,e.key === 'Tab');
   }
   // Only explicit commands (format, picker, undo) may replace the editor text.
-  function refreshEdit() {
+  function refreshEdit(changed) {
     if (!edit || edit.composing) return;
     const {id,t} = edit;
     const it = editableItem(id);
     if (!alive(it)) return finish();
     edit.source = it;
     if (it.title !== editorTitle(t)) {
+      if (changed) {
+        // Undo and redo: put the caret where the text changed.
+        const before = editorTitle(t);
+        let same = 0;
+        while (same < Math.min(before.length,it.title.length) && before.at(-1-same) === it.title.at(-1-same)) same++;
+        focusOff = it.title.length - same;
+      }
       t.textContent = it.title;
       originalText.set(t,it.title);
       focusItem(id,focusOff);
@@ -668,6 +675,12 @@ const CanvasStage = (() => {
     location.hash=encodeURIComponent(id);
   }
   function keydown(e) {
+    // The date field can leave an open editor without focus. Never strand the keyboard.
+    if (edit && !edit.composing && e.target === document.body && !e.metaKey && !e.ctrlKey) {
+      if (e.key !== 'Escape') focusItem(edit.id,null);
+      else { e.preventDefault(); finish(); render(); }
+      return;
+    }
     if (!view || edit || !CardSheet.wide.matches || e.defaultPrevented || e.isComposing ||
         (e.keyCode===229 && e.code!=='Space') ||
         e.target.closest('input,textarea,select,[contenteditable],#memo,#sideEditor') ||
