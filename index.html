@@ -130,7 +130,8 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
   :is(.row,.sheet-row):has(.resource) :is(.mk,.due,.el){margin-inline:2px}
 }
 .resource,#sheetBand button.resource{flex:0 0 40px;align-self:stretch;height:auto;width:40px;padding:0;border:0;background:none;color:var(--muted);font-size:14px;cursor:pointer}
-.tag{color:var(--acc);background:var(--tag);border-radius:4px;cursor:pointer}
+.canvas-tag{font-size:11px}
+.canvas-tag,.tag{color:var(--acc);background:var(--tag);border-radius:4px;cursor:pointer}
 #tagMenu .ci{cursor:pointer;overflow-wrap:anywhere}
 #searchResults .tagChoice{background:var(--tag);border-radius:8px;margin:2px 4px;max-width:calc(100% - 8px);overflow-wrap:anywhere}
 .lnk{color:var(--acc);border-bottom:1px solid var(--link-line);cursor:pointer}
@@ -282,9 +283,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #taskCount{font-size:14px;font-variant-numeric:tabular-nums}
 #tasks{padding:6px 10px 12px;border-bottom:1px solid var(--line)}
 #viewBar[hidden]+#tasks{padding-bottom:calc(88px + env(safe-area-inset-bottom));border:0}
-#tasks button,#taskCalendar button{background:none;border:0;color:var(--acc);font:inherit;min-height:40px;cursor:pointer;border-radius:7px;touch-action:pan-y}
-#tasks .taskHead{font-weight:600}
-#tasks h2{font-size:14px;color:var(--section);margin:10px 6px 2px}
+:is(#tasks,#mapTasks) button,#taskCalendar button{background:none;border:0;color:var(--acc);font:inherit;min-height:40px;cursor:pointer;border-radius:7px;touch-action:pan-y}
+:is(#tasks,#mapTasks) .taskHead{font-weight:600}
+:is(#tasks,#mapTasks) h2{font-size:14px;color:var(--section);margin:10px 6px 2px}
 .taskLine{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--task-line)}
 .taskLine.swipeable{touch-action:pan-y}
 .taskLine[data-flick]{position:relative;overflow:hidden;user-select:none;-webkit-user-select:none;
@@ -298,9 +299,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 .taskLine:is([data-flick="review"],[data-flick="cancel"])::after{left:auto;right:0}
 .taskIcon{display:grid;place-items:center;width:40px;flex:none}
 .taskIcon span{width:19px;height:19px;border:2px solid var(--task-border);border-radius:5px;line-height:15px}
-#tasks .taskName{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit;font-size:16px;line-height:1.4;padding:6px 2px}
+:is(#tasks,#mapTasks) .taskName{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit;font-size:16px;line-height:1.4;padding:6px 2px}
 .taskName small{display:block;color:var(--task-path);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#tasks .taskMark{flex:none;min-height:44px;font-size:12px;font-weight:700;padding:2px;white-space:nowrap}
+:is(#tasks,#mapTasks) .taskMark{flex:none;min-height:44px;font-size:12px;font-weight:700;padding:2px;white-space:nowrap}
 .mk{white-space:nowrap}
 :is(.row,.sheet-row):has(.resource) .mk{flex:none}
 @media(max-width:390px){
@@ -326,8 +327,8 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #statusMenu.reviewCalendar [aria-pressed=true]{background:var(--pressed)}
 #statusMenu .monthNav button{width:44px}
 .finished .taskName span{text-decoration:line-through;color:var(--muted)}
-#tasks .taskDate,#tasks .taskMore{font-size:14px;min-width:56px}
-#tasks .overdue h2,#tasks .overdue .taskDate{color:var(--overdue)}
+:is(#tasks,#mapTasks) .taskDate,:is(#tasks,#mapTasks) .taskMore{font-size:14px;min-width:56px}
+:is(#tasks,#mapTasks) .overdue h2,:is(#tasks,#mapTasks) .overdue .taskDate{color:var(--overdue)}
 #taskShade{position:absolute;inset:0;background:var(--calendar-shade);z-index:41}
 #taskCalendar{position:absolute;z-index:42;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--surface);width:min(336px,96vw);max-height:94%;overflow:auto;box-shadow:0 4px 32px var(--deep-shadow);border:1px solid var(--line);padding:8px;border-radius:12px;text-align:center}
 #taskCalendar button{min-width:40px;font-size:16px}
@@ -338,7 +339,7 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #toast button{min-height:40px}
 #toast{width:max-content;bottom:calc(72px + env(safe-area-inset-bottom))}
 body:has(#tb.on) #toast{bottom:calc(var(--tb) + 72px + env(safe-area-inset-bottom))}
-@media(hover:hover){#tasks button:hover,#taskCalendar button:hover{background:var(--task-hover)}}
+@media(hover:hover){:is(#tasks,#mapTasks) button:hover,#taskCalendar button:hover{background:var(--task-hover)}}
 
 /* Search shares the sidebar offset and the keyboard-sized body. */
 :is(#searchButton,#cardsButton){position:absolute;z-index:9;left:calc(var(--side) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:var(--surface);border:1px solid var(--line);box-shadow:0 2px 10px var(--floating-shadow);color:var(--tool);cursor:pointer}
@@ -381,12 +382,12 @@ body:has(#login:not([hidden]),#cardSheet:not([hidden]),#search:not([hidden])) :i
 body:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px + env(safe-area-inset-bottom))}
 .row>.t.clipped:not(:focus){max-height:calc(3lh + 8px);overflow:clip}
 .titleToggle{display:block;margin-left:40px;min-width:44px;min-height:44px;border:0;background:none;color:var(--acc);font-size:13px;cursor:pointer;touch-action:pan-y}
-#tasks .taskIcon,#tasks .taskProgress{min-width:44px;min-height:44px;padding:0 2px}
-#tasks .taskProgress{font-size:13px;overflow-wrap:anywhere;max-width:64px}
-#tasks .taskChild small{display:inline;white-space:normal;margin-left:6px}
+:is(#tasks,#mapTasks) .taskIcon,:is(#tasks,#mapTasks) .taskProgress{min-width:44px;min-height:44px;padding:0 2px}
+:is(#tasks,#mapTasks) .taskProgress{font-size:13px;overflow-wrap:anywhere;max-width:64px}
+:is(#tasks,#mapTasks) .taskChild small{display:inline;white-space:normal;margin-left:6px}
 @media(max-width:390px){
-  #tasks .taskLine:has(.taskProgress) .taskMark{max-width:56px;white-space:normal}
-  #tasks .taskLine:has(.taskProgress) .taskDate{max-width:68px;overflow-wrap:anywhere;padding-inline:2px}
+  :is(#tasks,#mapTasks) .taskLine:has(.taskProgress) .taskMark{max-width:56px;white-space:normal}
+  :is(#tasks,#mapTasks) .taskLine:has(.taskProgress) .taskDate{max-width:68px;overflow-wrap:anywhere;padding-inline:2px}
 }
 body.keyboard-open #memo.writing{bottom:6px}
 body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px) + 12px)}
@@ -470,6 +471,11 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 #rightSide[hidden]{display:none}
 #canvas .writing{cursor:text;max-width:360px}
 #canvas .writing .t{user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;min-width:72px;max-width:330px}
+#mapCount,#mapTasks{position:fixed;z-index:11}
+#mapCount{width:42px;height:42px;padding:0;background:none;border:0;cursor:pointer;touch-action:manipulation}
+#mapCount::after{content:attr(data-count);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--surface);font:bold 13px system-ui}
+#mapCount.late::after{background:var(--overdue)}
+#mapTasks{box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px 6px 10px;box-shadow:0 4px 18px var(--shadow);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 </style>
 </head>
 <body>
@@ -516,6 +522,8 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 </div>
 <div id="canvas" hidden><div id="canvasWorld"></div></div>
+<button id="mapCount" aria-controls="mapTasks" aria-expanded="false" hidden></button>
+<section id="mapTasks" aria-label="今日のタスク" hidden></section>
 <section id="sideEditor" hidden aria-label="アウトライン">
   <div id="divider" role="separator" tabindex="0" aria-label="パネルの幅" aria-orientation="vertical" aria-valuemin="320"></div>
   <div id="panelNav">
@@ -578,15 +586,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=48"></script>
-<script src="pins.js?v=48"></script>
-<script src="sheet.js?v=48"></script>
-<script src="tasks.js?v=48"></script>
-<script src="tags.js?v=48"></script>
-<script src="search.js?v=48"></script>
-<script src="memo.js?v=48"></script>
-<script src="status.js?v=48"></script>
-<script src="cards.js?v=48"></script>
-<script src="app.js?v=48"></script>
+<script src="canvas.js?v=49"></script>
+<script src="pins.js?v=49"></script>
+<script src="sheet.js?v=49"></script>
+<script src="tasks.js?v=49"></script>
+<script src="tags.js?v=49"></script>
+<script src="search.js?v=49"></script>
+<script src="memo.js?v=49"></script>
+<script src="status.js?v=49"></script>
+<script src="cards.js?v=49"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

@@ -169,17 +169,29 @@ function save(it) {
   Tasks.changed();
   if (!CanvasStage.editing() && (SideEditor.active() || creating)) CanvasStage.scheduleCards();
 }
+function changedCaret(before, after) {
+  let same = 0;
+  while (same < Math.min(before.length,after.length) && before.at(-1-same) === after.at(-1-same)) same++;
+  return after.length - same;
+}
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
   for (const [id, before] of snap) {
     const cur = items.get(id); back.set(id, cur && !(before === null && cur.deletedAt) ? { ...cur } : null);
     if (before === null) { if (cur && !cur.deletedAt) { cur.deletedAt = nowIso(); save(cur); } }
+    // Map deletion changes only the trash flag. Preserve later edits from sync.
+    else if (snap.mapSelection && cur) save({...cur, deletedAt:before.deletedAt});
     else save({ ...before });
   }
   if (snap.formatCaret && snap.formatCaret.id === focusId) {
     const {id, before, after} = snap.formatCaret;
     back.formatCaret = {id, before:after, after:before};
     focusOff = before;
+  }
+  if (snap.mapSelection) {
+    const {map, select, inverse} = snap.mapSelection;
+    back.mapSelection = {map, select:inverse, inverse:select};
+    if (root === map && !$('#canvas').hidden && !CanvasStage.editing()) CanvasStage.select(select);
   }
   if (snap.statusAction) back.statusAction = snap.statusAction;
   return back;
@@ -605,7 +617,13 @@ function announceHiddenDay(id, date) {
   toast(date + ' は、当日までホームに出ません', '開く', () => { location.hash = encodeURIComponent(id); });
 }
 function renderAfterHomeAction(ids, keepHomeCaret = false) {
-  CanvasStage.refreshEdit(keepHomeCaret);
+  const t = focusId && elOf(focusId);
+  const row = items.get(focusId);
+  if (keepHomeCaret && t && !t.dataset.painted && alive(row) && editorTitle(t) !== row.title) {
+    focusOff = changedCaret(editorTitle(t), row.title);
+    keepHomeCaret = false;
+  }
+  CanvasStage.refreshEdit();
   let hiddenId, date;
   if (!SideEditor.target()) for (const id of ids) {
     if (id === homeEditId || !elOf(id)) continue;
@@ -788,7 +806,7 @@ document.addEventListener('click', e => {
 const REF = /\[\[(I-[A-Za-z0-9-]+)\]\]|\(\((I-[A-Za-z0-9-]+)\)\)/g;
 let outlinePress = null;
 document.addEventListener('pointerdown', e => {
-  const target = e.target.closest?.('.titleToggle, .resource, .web, .tag, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #cardGrid button, #taskCalendar button, #toast button, #sideTasks');
+  const target = e.target.closest?.('.titleToggle, .resource, .web, .tag, .lnk, .emb, .box, .mk, #searchResults button, #tasks button, #mapTasks button, #cardGrid button, #taskCalendar button, #toast button, #sideTasks');
   if (target) outlinePress = { target, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   else if (outlinePress) outlinePress.moved = true;
 }, true);

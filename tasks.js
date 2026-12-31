@@ -175,7 +175,7 @@ const Tasks = (() => {
   }
   document.addEventListener('touchstart', e => {
     if (gesture) return endGesture();
-    const row = e.target.closest?.('.taskLine.swipeable');
+    const row = e.target.closest?.('#tasks .taskLine.swipeable');
     if (!row || e.touches.length !== 1 || picking || StatusMenu.active()) return;
     const {clientX, clientY, identifier} = e.touches[0], id = row.dataset.task;
     const start = {clientX, clientY, identifier};
@@ -209,7 +209,65 @@ const Tasks = (() => {
     window.addEventListener(type, endGesture);
   }
 
-  let scheduled = false, picking = '', signature = '', target = '';
+  const badge = document.getElementById('mapCount');
+  const popup = document.getElementById('mapTasks');
+  let mapRoot, openMap = false;
+  function closeMap() {
+    if (!openMap) return;
+    openMap = false;
+    popup.hidden = true;
+    badge.setAttribute('aria-expanded','false');
+  }
+  function positionMap() {
+    if (badge.hidden) return;
+    const centre = $('#canvas .centre');
+    if (!centre) return;
+    const card = centre.getBoundingClientRect(), area = $('#canvas').getBoundingClientRect();
+    const bottom = ($('#memo').getBoundingClientRect().top || area.bottom) - 6;
+    badge.style.visibility = card.right < area.left || card.right > area.right || card.top < area.top || card.top > area.bottom ? 'hidden' : '';
+    badge.style.left = card.right - 21 + 'px';
+    badge.style.top = card.top - 21 + 'px';
+    if (popup.hidden) return;
+    const width = Math.min(360,area.width-12);
+    popup.style.width = width + 'px';
+    popup.style.left = Math.max(area.left+6, Math.min(area.right-width-6,card.left+(card.width-width)/2)) + 'px';
+    const below = bottom-card.bottom-6, above = card.top-area.top-28;
+    const flip = below < 170 && above > below;
+    popup.style.maxHeight = Math.min(innerHeight/2, Math.max(120, flip ? above : below)) + 'px';
+    const y = flip ? card.top-26-popup.offsetHeight : card.bottom+6;
+    popup.style.top = Math.max(area.top+4, Math.min(bottom-popup.offsetHeight,y)) + 'px';
+  }
+  badge.onpointerdown = e => e.preventDefault();
+  badge.onclick = () => {
+    if (openMap) return closeMap();
+    finishNavigationEdit();
+    if (!$('#cardSheet').hidden) CardSheet.close();
+    openMap = true;
+    badge.setAttribute('aria-expanded','true');
+    draw();
+    popup.scrollTop = 0;
+  };
+  document.addEventListener('pointerdown', e => {
+    if (!openMap || picking || StatusMenu.active() ||
+        e.target.closest('#mapCount,#mapTasks,#rightSide,#divider,#toast,#statusMenu,#taskCalendar,#taskShade')) return;
+    // The map distinguishes taps from pans and pinch gestures on pointerup.
+    if (!e.target.closest('#canvas') || e.target.closest('#mapFocus')) closeMap();
+  },true);
+  document.addEventListener('keydown', e => {
+    if (openMap && e.key === 'Escape' && !picking && !StatusMenu.active() && !e.isComposing) {
+      e.preventDefault();
+      closeMap();
+    }
+  },true);
+  new ResizeObserver(positionMap).observe(document.getElementById('canvas'));
+  function watchDay() {
+    const midnight = new Date();
+    midnight.setHours(24,0,0,50);
+    setTimeout(() => { changed(); watchDay(); }, midnight-Date.now());
+  }
+  watchDay();
+
+  let scheduled = false, picking = '', target = '';
   function changed() {
     if (scheduled) return;
     scheduled = true;
@@ -219,11 +277,30 @@ const Tasks = (() => {
     if (gesture && gesture.pageId !== root) endGesture();
     if (gesture || picking || StatusMenu.active()) return;
     const full = root === page, day = today(), host = $('#tasks');
-    const summary = !document.body.classList.contains('canvas-mode') && (dateFromId(root) || dateOf(items.get(root))) === day;
+    const summary = (dateFromId(root) || dateOf(items.get(root))) === day;
     const side = $('#sideTasks');
     if (full) side.setAttribute('aria-current', 'page'); else side.removeAttribute('aria-current');
     const {groups, count, details} = collect(day, full, summary, index);
     $('#taskCount').textContent = count;
+    const map = summary && !$('#canvas').hidden && $('#login').hidden;
+    const counts = map ? groups.slice(0,3).map(group => group.filter(r=>!r.finished).length) : [];
+    const total = counts.reduce((sum,n)=>sum+n,0);
+    if (!total || root !== mapRoot) closeMap();
+    mapRoot = root;
+    badge.hidden = !total;
+    if (total) {
+      badge.dataset.count = total > 99 ? '99+' : total;
+      badge.classList.toggle('late', counts[0]>0);
+      badge.setAttribute('aria-label','今日のタスク ' + total + '件');
+    }
+    paintList(host, full, summary && !map, groups, map ? [] : details);
+    if (openMap) {
+      popup.hidden = false;
+      paintList(popup,false,true,groups,details);
+    }
+    positionMap();
+  }
+  function paintList(host, full, summary, groups, details) {
     const visible = [];
     if ($('#login').hidden && (full || summary)) {
       groups.slice(0, full ? 5 : 3).forEach((group, i) => {
@@ -241,8 +318,8 @@ const Tasks = (() => {
     }
     // Keep live buttons under the finger when sync or unrelated edits change nothing.
     const key = JSON.stringify([full, details, visible.map(({i,rows,more}) => [i,more,rows.map(([r,n,p]) => [r.it.id,r.s,r.it.review,r.when,n,p,expanded.has(r.it.id)])])]);
-    if (key === signature) return;
-    signature = key;
+    if (key === host.signature) return;
+    host.signature = key;
     const frag = document.createDocumentFragment();
     if (!full && visible.length) frag.append(button('taskHead', 'タスク', 'タスクをすべて表示', open));
     if (full && !visible.length) frag.append(element('p', '', 'タスクはありません'));
@@ -255,15 +332,45 @@ const Tasks = (() => {
     }
     const editor = document.activeElement;
     const top = editor.matches('#list .t') ? editor.getBoundingClientRect().top : null;
+    if (host === popup) {
+      const scroll = host.scrollTop;
+      // Keep unchanged controls attached during sync, including the focused button.
+      reconcile(host,frag);
+      host.scrollTop = scroll;
+      return;
+    }
     host.replaceChildren(frag);
     host.hidden = !host.childElementCount;
     if (top !== null) outlineFrame.scrollTop += editor.getBoundingClientRect().top - top;
+  }
+
+  function reconcile(host, fragment) {
+    const key = el => el.dataset.task || (el.matches('.taskGroup') ? el.firstChild.dataset.task :
+      el.matches('section') ? el.firstChild.textContent : el.tagName + el.className);
+    const old = new Map([...host.children].map(el => [key(el),el]));
+    let at = host.firstChild;
+    for (const fresh of [...fragment.children]) {
+      const prev = old.get(key(fresh));
+      let node = fresh;
+      if (prev && fresh.matches('section')) {
+        reconcile(prev,fresh);
+        node = prev;
+      } else if (prev?.isEqualNode(fresh)) node = prev;
+      if (node !== at) host.insertBefore(node,at);
+      at = node.nextSibling;
+    }
+    while (at) {
+      const next = at.nextSibling;
+      at.remove();
+      at = next;
+    }
   }
 
   const childUndo = new WeakMap();
   let lastCheck = 0;
   function change(id, edit, row, repaint = refresh) {
     // A separate, dated copy may disappear above this group after a check.
+    const scrollHost = row?.closest('#mapTasks') || outlineFrame;
     const group = row?.closest('section > .taskGroup');
     const anchor = group?.firstChild.dataset.task;
     const top = row?.getBoundingClientRect().top;
@@ -275,9 +382,9 @@ const Tasks = (() => {
     const fields = Object.keys(before).filter(k => k !== 'updatedAt' && before[k] !== it[k]);
     repaint(id);
     if (anchor) {
-      const first = $('#tasks').querySelector('section > .taskGroup > [data-task="' + CSS.escape(anchor) + '"]');
+      const first = scrollHost.querySelector('section > .taskGroup > [data-task="' + CSS.escape(anchor) + '"]');
       const child = first?.parentElement.querySelector('[data-task="' + CSS.escape(id) + '"]');
-      if (child) outlineFrame.scrollTop += child.getBoundingClientRect().top - top;
+      if (child) scrollHost.scrollTop += child.getBoundingClientRect().top - top;
     }
     const message = edit !== toggleBox ? it.due ? '期日を変更しました' : '期日を消しました' :
       state(it) === 'done' ? '完了にしました' : '未完了に戻しました';
@@ -309,6 +416,7 @@ const Tasks = (() => {
     toast(message, '元に戻す', revert);
   }
   function refresh(id) {
+    if (openMap) CanvasStage.scheduleCards();
     const row = elOf(id)?.closest('.row');
     if (row) displayMarkers(items.get(id), row, ...['box','mk','due','el'].map(c => row.querySelector('.' + c)));
     draw();
@@ -324,7 +432,8 @@ const Tasks = (() => {
     target = day ? '' : id;
     const parent = day ? id : it.parent || '';
     if (navigate) return navigate(parent);
-    if (parent === root) reveal();
+    if (parent === root && openMap) enterOutline(parent);
+    else if (parent === root) reveal();
     else {
       if (parent) CanvasStage.choose(parent, 'outline');
       location.hash = encodeURIComponent(parent);
@@ -397,5 +506,5 @@ const Tasks = (() => {
   });
   document.getElementById('taskShade').onpointerdown = e => e.preventDefault();
   document.getElementById('taskShade').onclick = closeCalendar;
-  return {change, indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, swiping: () => !!gesture, picking: () => !!picking};
+  return {closeMap, positionMap, change, indexRows, monthCalendar, localDay, refresh, page, visit, inTrash, open, draw, changed, reveal, closeCalendar, swiping: () => !!gesture, picking: () => !!picking};
 })();
