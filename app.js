@@ -154,7 +154,7 @@ function save(it) {
   }
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
   if (newCard) {
-    CanvasStage.place(creating, it);
+    CanvasStage.scheduleCards();
     $('#panelEnter').disabled = false;
     creating.parent = it.parent;
   }
@@ -347,12 +347,12 @@ let focusId = null, focusOff = 0;
 // A canvas title uses the outline draft until the first non-empty input.
 // Keep subsequent keystrokes in the same undo step while this editor is open.
 let creating = null;
-function beginCard(x, y) {
+function beginCard() {
   draft = blank(newId());
   draft.parent = root;
   draft.order = '1';
   draftFirst = false;
-  creating = {id:draft.id, parent:root, x, y};
+  creating = {id:draft.id, parent:root};
   if (CardSheet.wide.matches) SideEditor.open(root, draft.id);
   else Memo.openCard();
 }
@@ -369,7 +369,7 @@ function finishCard() {
   const id = creating.id, it = items.get(id);
   if (isDraft(id)) draft = null;
   creating = null;
-  CanvasStage.clearPreview();
+  CanvasStage.scheduleCards();
   // Text typed and then erased (or a cancelled conversion) must not leave an empty card.
   if (alive(it) && !it.title.trim() && !kids(id).length) {
     if (undoStack.at(-1)?.get(id) === null) undoStack.pop();
@@ -401,6 +401,10 @@ function drawPageHeading(canvasMode, day) {
     const parent = items.get(item?.parent);
     const link = crumbs.firstElementChild || crumbs.appendChild(document.createElement('a'));
     link.href = parent ? '#' + encodeURIComponent(parent.id) : '#';
+    link.onclick = canvasMode && parent ? e => {
+      e.preventDefault();
+      CanvasStage.centreOn(parent.id,true);
+    } : null;
     link.textContent = '../' + (parent ? linkLabel(parent.title) : 'ホーム');
   }
   barTitle.textContent = label;
@@ -533,7 +537,8 @@ function render(keepHomeCaret = true) {
     if (items.get(root)?.deletedAt) replaceRoot('');
     else root = '';
   }
-  const canvasMode = !listPage && CanvasStage.mode(root) === 'canvas';
+  if (!listPage && root && !virtualDay && CanvasStage.mode(root) === 'canvas' && Tasks.inTrash(items.get(root))) replaceRoot('');
+  const canvasMode = $('#login').hidden && !listPage && CanvasStage.mode(root) === 'canvas';
   if (creating && (!canvasMode || creating.parent !== root)) {
     Memo.closeCard();
     finishCard();
@@ -557,8 +562,8 @@ function render(keepHomeCaret = true) {
   if (!writingCard && (card || (!listPage && (!canvasMode || panel)))) {
     const day = today();
     const rows = virtualDay ? [] : index.children.get(parent) || [];
-    const top = parent ? rows : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
-    if (!top.length && (lsGet('in.pulled', false) || (parent ? !virtualDay : rows.length))) {
+    const top = parent ? [...rows] : rows.filter(it => it.id === homeEditId || !futureHomeDate(it, day));
+    if (!top.length && (panel || lsGet('in.pulled', false) || (parent ? !virtualDay : rows.length))) {
       if (!draft) { draft = blank(newId()); draft.parent = parent; draft.order = '1'; }
       top.push(draft);
     } else if ((card && draft) || (pickerOpen && isDraft(pickFor))) {
@@ -1078,7 +1083,7 @@ function onText(id, t) { // text edits: no re-render (keeps Japanese input intac
   queueReveal();
   if (creating?.id === id) flushText(id, t);
   if (SideEditor.active()) {
-    CanvasStage.preview(id, editorTitle(t));
+    CanvasStage.scheduleCards();
     if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = linkLabel(editorTitle(t));
   }
   if (homeEditId !== id) finishHomeEdit(homeEditId);
@@ -1543,7 +1548,7 @@ window.addEventListener('hashchange', () => {
   // Browser back/forward restores the trail saved on that entry.
   Search.restoreView();
   Cards.restoreView(next);
-  if (history.state?.viewMode) CanvasStage.choose(next, history.state.viewMode);
+  if (history.state?.mapVersion === 47 && history.state.viewMode) CanvasStage.choose(next, history.state.viewMode);
   SideEditor.restoreMap(next);
   replaceRoot(next, history.state?.indranoteTrail ?? [...trail, root]);
   focusId = null; render();
@@ -1629,51 +1634,7 @@ async function push() {
   for (const [id, at] of sent) if (items.get(id).updatedAt === at) dirty.delete(id);
   persist();
 }
-// Canvas placements are independent of Items: pair key, local cache, dirty set.
-const placementKey = (m,i) => JSON.stringify([m,i]);
-const placements = new Map(lsGet('in.placements', []).map(p => [placementKey(p.mapId,p.itemId),p]));
-const plDirty = new Set(lsGet('in.plDirty', []));
-function persistPlacements() { lsSet('in.placements',[...placements.values()]); lsSet('in.plDirty',[...plDirty]); }
-function getPlacement(m,i) { return placements.get(placementKey(m,i)); }
-function putPlacement(p) {
-  const key = placementKey(p.mapId,p.itemId); placements.set(key,p); plDirty.add(key);
-  persistPlacements(); scheduleSync();
-}
-const plNumber = v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
-function placementFromRow(r) {
-  const x=plNumber(r[2]), y=plNumber(r[3]), w=plNumber(r[4]), h=plNumber(r[5]);
-  return {mapId:String(r[0]||''),itemId:String(r[1]||''),x,y,w:w==null?null:Math.max(120,w),h:h==null?null:Math.max(48,h),updatedAt:String(r[6]||'')};
-}
-function placementRow(p) { return [p.mapId,p.itemId,p.x,p.y,p.w,p.h,p.updatedAt].map(v=>v==null?'':String(v)); }
-function validPlacement(p) { return p && p.x != null && p.y != null; }
-async function syncPlacements() {
-  const j = await api('/values/'+encodeURIComponent('Placements!A2:G'),{method:'GET'});
-  const remote = new Map();
-  (j.values||[]).forEach((r,i)=>{
-    const p = placementFromRow(r); if (!p.mapId || !p.itemId) return;
-    const key = placementKey(p.mapId,p.itemId), prior=remote.get(key);
-    if (!prior || p.updatedAt > prior.p.updatedAt) remote.set(key,{p,row:i+2});
-  });
-  const updates=[], adds=[], sent=new Map();
-  for (const [key,r] of remote) {
-    const local=placements.get(key);
-    if (plDirty.has(key) && local && (!validPlacement(r.p) || local.updatedAt > r.p.updatedAt)) continue;
-    if (validPlacement(r.p)) placements.set(key,r.p); else placements.delete(key);
-    plDirty.delete(key);
-  }
-  for (const key of plDirty) {
-    const p=placements.get(key); if (!p) continue;
-    const r=remote.get(key); sent.set(key,p);
-    if (r) updates.push({range:'Placements!A'+r.row+':G'+r.row,values:[placementRow(p)]});
-    else adds.push(placementRow(p));
-  }
-  persistPlacements();
-  if (updates.length) await api('/values:batchUpdate',{method:'POST',body:JSON.stringify({valueInputOption:'RAW',data:updates})});
-  if (adds.length) await api('/values/'+encodeURIComponent('Placements!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:adds})});
-  for (const [key,p] of sent) if (placements.get(key)===p) plDirty.delete(key);
-  persistPlacements();
-}
-const unsent = () => dirty.size + plDirty.size + Pins.unsent();
+const unsent = () => dirty.size + Pins.unsent();
 function selectingDue() {
   return Tasks.swiping() || StatusMenu.active() || Tasks.picking() || document.activeElement?.matches('.cdate, #dueIn');
 }
@@ -1685,8 +1646,6 @@ async function sync() {
   try {
     try { if (!Object.keys(rowOf).length) await pull(); if (moveBodiesToChildren() && !selectingDue()) CanvasStage.requestRender(); await push(); await pull(); }
     catch (e) { failed=e; if (e.message !== 'auth') console.warn(e); }
-    try { if (!CanvasStage.busy()) await syncPlacements(); }
-    catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     try { await Pins.sync(); }
     catch (e) { failed=failed||e; if (e.message !== 'auth') console.warn(e); }
     setSync(!token ? '未接続' : failed ? '送信待ち（' + unsent() + '）' : unsent() ? '未送信 ' + unsent() : '保存済み');

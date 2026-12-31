@@ -183,7 +183,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
   #btnConn{color:#ffbaba;border-color:#ee8383;background:#482329}
 }
 #dayNav{margin-left:auto}
-#viewBar[hidden],#viewBar [hidden],#canvas[hidden],#canvasEmpty[hidden]{display:none}
+#viewBar[hidden],#viewBar [hidden],#canvas[hidden]{display:none}
 #viewBar button,#dayCalendar{display:grid;place-items:center;min-width:40px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--sub);font:inherit;font-size:14px}
 header button[aria-pressed="true"]{color:var(--acc);border-color:var(--acc);background:var(--highlight)}
 header button:disabled,#viewBar button:disabled{opacity:.45}
@@ -193,52 +193,28 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 #dayCalendar:focus-within{outline:2px solid var(--acc);outline-offset:1px}
 #dayInput{position:absolute;inset:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
 #dayInput::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
-#canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--canvas);user-select:none;-webkit-user-select:none;--handle:44px;--grip:12px}
+#canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--canvas);user-select:none;-webkit-user-select:none}
 #canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
 #canvasLines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;transform-origin:0 0;pointer-events:none}
-.wire,.wire-hit{fill:none;vector-effect:non-scaling-stroke}
-.wire{stroke:var(--acc);stroke-width:1.7;opacity:.68}
-.wire.chosen{opacity:1;stroke-width:3}
-.wire-hit{stroke:transparent;stroke-width:24;pointer-events:stroke;cursor:pointer}
-#removeLine{position:absolute;background:var(--raised);color:var(--acc);border:1px solid var(--acc);border-radius:10px;padding:10px 14px;box-shadow:0 2px 8px var(--shadow)}
-body.connecting #cardSheet{visibility:hidden}
-#canvas .destination{outline:3px solid var(--acc);box-shadow:0 0 0 6px var(--border)}
-#canvas:not(.tiny) .canvas-card.reading{overflow:visible}
-.canvas-handle::after{z-index:1}
-.port{position:absolute;display:none;width:32px;height:32px;transform:translate(-50%,-50%) scale(var(--inverse));cursor:crosshair;place-items:center}
-.port::before{content:"";width:10px;height:10px;background:var(--acc);border:2px solid var(--surface);border-radius:50%}
-.port.left{left:0;top:50%}.port.right{left:100%;top:50%}
-.port.top{left:50%;top:0}.port.bottom{left:50%;top:100%}
-#canvas:not(.tiny) .reading .port{display:grid}
-@media(hover:hover){
-  #canvas:not(.tiny) .canvas-card:hover{overflow:visible}
-  #canvas:not(.tiny) .canvas-card:hover .port{display:grid}
-  .port{width:18px;height:18px}
-  .wire-hit{stroke-width:12}
-}
-.canvas-preview{position:absolute;width:200px;height:64px;border:2px dashed var(--acc);border-radius:8px;opacity:.55;pointer-events:none}
-#canvasEmpty{position:absolute;inset:32px 20px auto;color:var(--sub);text-align:center;font-size:14px;pointer-events:none}
-.canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:0 1px 4px var(--card-shadow);cursor:grab;overflow:hidden}
+.branch,.wire{fill:none;vector-effect:non-scaling-stroke;stroke:var(--sub);stroke-width:1.6;opacity:.65}
+.wire{stroke:var(--acc);stroke-dasharray:3 5;opacity:.9}
+#mapFocus{position:absolute;width:160px;height:42px;background:var(--raised);color:var(--acc);border:1px solid var(--acc);border-radius:20px;font-size:14px;box-shadow:0 2px 8px var(--shadow)}
+.fold{position:absolute;top:50%;left:100%;transform:translate(0,-50%);width:max(32px,var(--hit));height:max(32px,var(--hit));padding:0;border:0;cursor:pointer;font-size:13px;color:var(--acc);background:transparent;display:grid;place-items:center;isolation:isolate}
+.left .fold{left:auto;right:100%}
+.fold::before{content:"";position:absolute;z-index:-1;width:28px;height:28px;border-radius:50%;background:var(--raised);border:1px solid var(--border)}
+.canvas-card{position:absolute;min-height:48px;display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:0 1px 4px var(--card-shadow);cursor:pointer;width:max-content;min-width:92px;max-width:240px;justify-content:center}
+.centre .canvas-title{font-size:20px;font-weight:700}
+.canvas-card:not(.centre) .canvas-title{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .canvas-title{line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .canvas-meta{display:flex;flex-wrap:wrap;gap:3px 7px;color:var(--sub);font-size:11px;line-height:1.2;padding-right:8px;flex:none}
-.canvas-count{display:flex;flex:auto;white-space:nowrap}
-.canvas-inline{width:0;flex:1;overflow:hidden;text-overflow:ellipsis}
-.canvas-children{flex:none;font-size:11px;line-height:14px;color:var(--sub)}
-.canvas-rest{float:right;margin:0 14px 0 4px}
-.canvas-children>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .canvas-meta:empty{display:none}
 .canvas-link{color:var(--acc);border-bottom:1px solid var(--link-line)}
-#canvas:not(.tiny) :is(.canvas-point,.canvas-point *,.canvas-link,.canvas-box){cursor:pointer}
+#canvas:not(.tiny) :is(.canvas-link,.canvas-box){cursor:pointer}
 .canvas-mark>span+span{overflow:hidden;text-overflow:ellipsis}
 .canvas-box{flex:none;display:inline-block;width:16px;margin-right:8px;text-align:center;font:16px/14px sans-serif;vertical-align:middle}
 .canvas-mark{display:flex;align-items:center;min-width:0;flex:0 1 auto;white-space:nowrap;color:var(--acc);font-weight:700}.canvas-due{color:var(--due)}
 .canvas-strike{text-decoration:line-through;color:var(--finished)}
 .canvas-card[data-color]{background:var(--c)}.canvas-card[data-color] .canvas-strike{color:var(--secondary)}
-.canvas-sized{gap:2px;padding:3px 8px}
-.canvas-sized .canvas-title{min-height:0;flex:1;overflow:hidden}
-.canvas-sized .canvas-meta{max-height:14px;overflow:hidden;flex-wrap:nowrap;white-space:nowrap}
-.canvas-handle{position:absolute;right:0;bottom:0;width:min(var(--handle),50%);height:min(var(--handle),50%);cursor:nwse-resize}
-.canvas-handle::after{content:"";position:absolute;right:3px;bottom:3px;width:min(var(--grip),70%);height:min(var(--grip),70%);border-right:2px solid var(--check);border-bottom:2px solid var(--check);border-radius:1px}
 /* Card reader */
 .canvas-card.reading{outline:3px solid var(--acc);outline-offset:1px}
 #cardSheet{position:fixed;inset:50% 0 0;z-index:10;display:flex;flex-direction:column;background:var(--raised);border-radius:16px 16px 0 0;box-shadow:0 -3px 18px var(--shadow);overflow:hidden}
@@ -504,7 +480,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
   </section>
 </div>
 <div id="cardHead" hidden><div id="cardPath"></div><div id="cardHeading"></div></div>
-<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="10" height="7" rx="1"/><rect x="16" y="4" width="5" height="12" rx="1"/><rect x="3" y="14" width="10" height="6" rx="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
+<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
 <div class="scroll-frame" id="outlineFrame">
 <div id="viewBar" hidden>
 <div id="crumbs"></div>
@@ -534,7 +510,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 <main id="list"></main>
 <div id="login" hidden><p>Googleアカウント（mecopoda.nipponensis@gmail.com）でサインインすると、項目台帳を読み書きできます。</p><button id="btnLogin">Googleでサインイン</button></div>
 </div>
-<div id="canvas" hidden><div id="canvasWorld"></div><div id="canvasEmpty" hidden>カードがありません。何もない所をダブルクリック（iPhoneはダブルタップ）すると、作れます</div></div>
+<div id="canvas" hidden><div id="canvasWorld"></div></div>
 <section id="sideEditor" hidden aria-label="アウトライン">
   <div id="divider" role="separator" tabindex="0" aria-label="パネルの幅" aria-orientation="vertical" aria-valuemin="320"></div>
   <div id="panelNav">
@@ -597,15 +573,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=46"></script>
-<script src="pins.js?v=46"></script>
-<script src="sheet.js?v=46"></script>
-<script src="tasks.js?v=46"></script>
-<script src="tags.js?v=46"></script>
-<script src="search.js?v=46"></script>
-<script src="memo.js?v=46"></script>
-<script src="status.js?v=46"></script>
-<script src="cards.js?v=46"></script>
-<script src="app.js?v=46"></script>
+<script src="canvas.js?v=47"></script>
+<script src="pins.js?v=47"></script>
+<script src="sheet.js?v=47"></script>
+<script src="tasks.js?v=47"></script>
+<script src="tags.js?v=47"></script>
+<script src="search.js?v=47"></script>
+<script src="memo.js?v=47"></script>
+<script src="status.js?v=47"></script>
+<script src="cards.js?v=47"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>

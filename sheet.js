@@ -44,9 +44,10 @@ const CardSheet = (() => {
     band.style.minHeight = 'max(0px, calc(100% - ' + (innerHeight - top) + 'px))';
     full.hidden = title.scrollHeight <= title.clientHeight + 1;
   }
+  const readable = id => alive(items.get(id)) || !!dateFromId(id);
   function refresh() {
     const scroll = body.scrollTop;
-    paint(title, id ? (items.get(id).title.trim() ? items.get(id).title : '（無題）') : 'ホーム', {styled:false, refs:false, urls:false});
+    paint(title, id ? (items.get(id)?.title.trim() ? items.get(id).title : dateFromId(id) || '（無題）') : 'ホーム', {styled:false, refs:false, urls:false});
     showResource(band, id && items.get(id));
     full.replaceChildren(...Array.from(title.childNodes, n => n.cloneNode(true)));
     for (const tag of full.querySelectorAll('.tag')) onOutlineClick(tag, () => Search.tag(tag.textContent));
@@ -56,13 +57,13 @@ const CardSheet = (() => {
     body.scrollTop = scroll;
   }
   function open(map, card) {
-    if (busy() || !alive(items.get(card.dataset.id))) return;
+    if (busy() || !readable(card.dataset.id)) return;
     if (wide.matches) { SideEditor.open(map, card.dataset.id); return; }
     show(map, card.dataset.id);
-    CanvasStage.reveal(card, sheet.getBoundingClientRect().top);
+    CanvasStage.reveal(card, sheet.getBoundingClientRect().top - 52);
   }
   function show(map, target, restored) {
-    if (busy() || (target && !alive(items.get(target)))) return;
+    if (busy() || (target && !readable(target))) return;
     const scroll = restored?.scroll ?? (id === target ? body.scrollTop : 0);
     page = map; id = target;
     markCard(map, id);
@@ -75,10 +76,11 @@ const CardSheet = (() => {
     if (SideEditor.active()) { SideEditor.close(); return; }
     if (page == null) return;
     motion?.cancel(); motion = drag = null; entering = false;
+    const closingPage = page;
     page = null; id = '';
     sheet.hidden = true;
     document.body.classList.remove('reading');
-    $('.canvas-card.reading')?.classList.remove('reading');
+    if (root === closingPage) CanvasStage.select(null);
     rows.replaceChildren();
     CanvasStage.releaseRender();
   }
@@ -96,7 +98,7 @@ const CardSheet = (() => {
     returns.delete(map);
     const target = page != null ? id : saved?.id;
     if (target == null) return;
-    if (target && !alive(items.get(target))) close();
+    if (target && !readable(target)) close();
     else if (wide.matches) {
       close();
       SideEditor.open(map, target);
@@ -106,7 +108,7 @@ const CardSheet = (() => {
     if (page != null) returns.set(page, {id, scroll:body.scrollTop});
   }
   function enter() {
-    if ((id && !alive(items.get(id))) || root !== page) { close(); return; }
+    if ((id && !readable(id)) || root !== page) { close(); return; }
     entering = true;
     remember();
     enterOutline(id);
@@ -162,18 +164,18 @@ const CardSheet = (() => {
 
 // A link can point back to the canvas page itself, with no hash change.
 function enterOutline(id, mode = 'outline') {
-  CanvasStage.choose(id, mode);
   if (id === root) {
     // Same URL, different view. Keep both entries traversable.
-    history.replaceState({...history.state, viewMode:'canvas'}, '');
+    history.replaceState({...history.state, viewMode:'canvas', mapVersion:47}, '');
     trail = [...trail, root];
-    pushPage({indranoteTrail:trail, viewMode:mode}, id);
+    pushPage({indranoteTrail:trail, viewMode:mode, mapVersion:47}, id);
     render();
-  } else location.hash = encodeURIComponent(id);
+  } else { CanvasStage.choose(id, mode); location.hash = encodeURIComponent(id); }
 }
 
 // Find the enclosing card even when a link leads to a nested row.
 function panelPathFor(map, id) {
+  if (map === id) return [editableItem(id) || {id,title:dateFromId(id)}];
   const list = [];
   for (let it = editableItem(id); it; it = items.get(it.parent)) {
     list.unshift(it);
@@ -182,8 +184,7 @@ function panelPathFor(map, id) {
   return [{id:'', title:'ホーム'}, ...list];
 }
 function markCard(map, id) {
-  const first = panelPathFor(map, id)[0].id;
-  for (const card of $('#canvasWorld').children) card.classList.toggle('reading', card.dataset.id === first);
+  if (map === root) CanvasStage.select(id);
 }
 
 // The panel owns navigation only. The page still owns the URL and canvas.
@@ -195,7 +196,7 @@ const SideEditor = (() => {
   const returns = new Map();
   const active = () => !!current;
   const target = () => current?.id ?? Cards.target() ?? root;
-  const valid = id => id === '' || alive(editableItem(id));
+  const valid = id => id === '' || !!dateFromId(id) || alive(editableItem(id));
   const editingTitle = id => !!id && target() === id && (!!current || !!Cards.target());
 
   function finish() {
@@ -273,7 +274,7 @@ const SideEditor = (() => {
   }
   function draw() {
     if (!current) return;
-    const it = editableItem(current.id);
+    const it = editableItem(current.id) || (dateFromId(current.id) && {...blank(current.id),title:dateFromId(current.id)});
     const title = $('#panelTitle'), crumbs = $('#panelPath');
     if (it && dateOf(it)) {
       const row = document.createElement('div'); row.className = 'row';
@@ -294,7 +295,10 @@ const SideEditor = (() => {
     crumbs.scrollLeft = crumbs.scrollWidth;
     $('#panelBack').hidden = !current.stack.length;
     $('#panelEnter').disabled = isDraft(current.id);
-    markCard(current.map, current.id);
+    if (current.mark !== current.id) {
+      markCard(current.map, current.id);
+      current.mark = current.id;
+    }
     layout();
   }
   function scroll(fallback) {
@@ -305,15 +309,6 @@ const SideEditor = (() => {
   }
   panel.querySelector('#panelClose').onclick = close;
   panel.querySelector('#panelBack').onclick = previous;
-  function snapshot() {
-    return current && {...current, stack:[...current.stack], scroll:outlineFrame.scrollTop};
-  }
-  function enterCard(map, id, before, mode) {
-    finish();
-    if (before) returns.set(map, before);
-    else returns.delete(map);
-    enterOutline(id, mode);
-  }
   function rememberPanel() {
     if (!current) return;
     const scroll = outlineFrame.scrollTop;
@@ -391,5 +386,5 @@ const SideEditor = (() => {
       open(root, id);
     }
   });
-  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel, snapshot, enterCard};
+  return {active, target, editingTitle, finish, open, close, visit, prepare, draw, scroll, restoreMap, rememberPanel};
 })();
