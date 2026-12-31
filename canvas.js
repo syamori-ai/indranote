@@ -72,7 +72,7 @@ const CanvasStage = (() => {
   function requestRender() {
     if (busy()) { deferred = true; return; }
     // Keep the active branch stable even if a remote move hides it.
-    if (edit) { edit.syncPending = true; return; }
+    if (edit) { Tasks.changed(); edit.syncPending = true; return; }
     // A sync must never tear down an active contenteditable (including IME).
     const panel = SideEditor.active();
     const missing = panel && SideEditor.target() && !dateFromId(SideEditor.target()) && !alive(editableItem(SideEditor.target()));
@@ -100,6 +100,7 @@ const CanvasStage = (() => {
       marker.setAttribute('markerHeight', 8/view.scale);
     }
     positionButton();
+    Tasks.positionMap();
   }
   function layoutViewport() {
     if (!viewport || viewport.hidden) return;
@@ -111,27 +112,32 @@ const CanvasStage = (() => {
     return alive(row) && !Tasks.inTrash(row) ? row : null;
   }
   function caption(it) {
-    const title = it.title.trim() ? plainTitle(it.title) : '（無題）';
+    const {parts} = parseTitle(it.title.trim() ? it.title : '（無題）');
+    const title = parts.map(p=>p.raw).join('');
     const targets = new Set(links(title).map(link => link.start));
     let text = '', pos = 0;
     const spans = [];
-    for (const match of title.matchAll(REF)) {
-      text += title.slice(pos, match.index);
-      const id = match[1] || match[2], ref = items.get(id), start = text.length;
-      text += alive(ref) ? linkLabel(ref.title) : '（削除済み）';
-      if (targets.has(match.index) && liveRow(id))
-        spans.push({start, end:text.length, id});
-      pos = match.index + match[0].length;
+    for (const part of parts) {
+      const {raw, kind, id} = part;
+      const start = text.length;
+      if (kind === 'lnk' || kind === 'emb') {
+        const ref = items.get(id);
+        text += alive(ref) ? linkLabel(ref.title) : '（削除済み）';
+        if (targets.has(pos) && liveRow(id)) spans.push({start,end:text.length,id});
+      } else {
+        text += raw;
+        if (kind === 'tag') spans.push({start,end:text.length});
+      }
+      pos += raw.length;
     }
-    text += title.slice(pos);
     return {text, spans};
   }
   function paintCaption(node, {text, spans}) {
     let pos = 0;
     for (const span of spans) {
       const link = document.createElement('span');
-      link.className = 'canvas-link';
-      link.dataset.target = span.id;
+      link.className = span.id ? 'canvas-link' : 'canvas-tag';
+      if (span.id) link.dataset.target = span.id;
       link.textContent = text.slice(span.start, span.end);
       node.append(text.slice(pos, span.start), link);
       pos = span.end;
@@ -394,20 +400,13 @@ const CanvasStage = (() => {
     else startEdit(id,true,e.key === 'Tab');
   }
   // Only explicit commands (format, picker, undo) may replace the editor text.
-  function refreshEdit(changed) {
+  function refreshEdit() {
     if (!edit || edit.composing) return;
     const {id,t} = edit;
     const it = editableItem(id);
     if (!alive(it)) return finish();
     edit.source = it;
     if (it.title !== editorTitle(t)) {
-      if (changed) {
-        // Undo and redo: put the caret where the text changed.
-        const before = editorTitle(t);
-        let same = 0;
-        while (same < Math.min(before.length,it.title.length) && before.at(-1-same) === it.title.at(-1-same)) same++;
-        focusOff = it.title.length - same;
-      }
       t.textContent = it.title;
       originalText.set(t,it.title);
       focusItem(id,focusOff);
@@ -674,7 +673,31 @@ const CanvasStage = (() => {
     choose(id,'canvas');
     location.hash=encodeURIComponent(id);
   }
+  function deleteSelected(n) {
+    if (!n?.parent || !liveRow(n.id) || dateOf(items.get(n.id)) || creating) return;
+    finishNavigationEdit(); // text still waiting in the sidebar
+    const siblings = n.parent.children, at = siblings.indexOf(n);
+    const next = (siblings[at+1] || siblings[at-1] || n.parent).id;
+    act(() => {
+      trashTree(n.id);
+      pending.mapSelection = {map:root, select:n.id, inverse:next};
+    });
+    const step = undoStack.at(-1), count = step.size - 1;
+    first = null;
+    select(next);
+    SideEditor.follow(next);
+    render();
+    toast((count ? '中の' + count + '件も一緒に、' : '') + 'ゴミ箱へ移しました', '元に戻す', () => {
+      if (undoStack.at(-1) === step) undo();
+      else if (undoStack.includes(step)) {
+        undoStack.splice(undoStack.indexOf(step), 1);
+        restore(step);
+        render();
+      }
+    });
+  }
   function keydown(e) {
+    const deleting = ['Backspace','Delete'].includes(e.key) || ['Backspace','Delete'].includes(e.code);
     // The date field can leave an open editor without focus. Never strand the keyboard.
     if (edit && !edit.composing && e.target === document.body && !e.metaKey && !e.ctrlKey) {
       if (e.key !== 'Escape') focusItem(edit.id,null);
@@ -682,10 +705,17 @@ const CanvasStage = (() => {
       return;
     }
     if (!view || edit || !CardSheet.wide.matches || e.defaultPrevented || e.isComposing ||
-        (e.keyCode===229 && e.code!=='Space') ||
+        (e.keyCode===229 && e.code!=='Space' && !deleting) ||
         e.target.closest('input,textarea,select,[contenteditable],#memo,#sideEditor') ||
         Search.isOpen() || StatusMenu.active() || pickerOpen || cmd || e.altKey || e.ctrlKey) return;
     const current=nodes.get(session.selected);
+    if (deleting) {
+      if (e.metaKey || e.shiftKey || Tasks.picking() ||
+          !$('#mapTasks').hidden || $('#tagMenu').classList.contains('on') || busy()) return;
+      e.preventDefault();
+      if (!e.repeat) deleteSelected(current);
+      return;
+    }
     const space = e.code==='Space' || e.key===' ' || e.key==='　';
     if (!e.metaKey && (space || e.key==='Tab' || e.key==='Enter')) {
       e.preventDefault();
@@ -806,6 +836,7 @@ const CanvasStage = (() => {
     releaseRender();
   }
   function tap(d,e) {
+    Tasks.closeMap();
     const n=nodes.get(d.item);
     if (d.item && (!n || !liveRow(d.item) && !dateFromId(d.item))) return;
     const twice=first && first.item===d.item && e.timeStamp-first.time<400 &&
