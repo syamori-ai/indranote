@@ -1,35 +1,84 @@
-// Stage 1 canvas. All storage and sheet access remain in app.js's Store.
+// Coordinates are relative to the centre. Measure all labels before laying out either side.
 'use strict';
+function layoutMindMap(root, sides) {
+  const gap = 28;
+  const stack = list => list.reduce((h,n) => h + n.height + gap, 0) - (list.length ? gap : 0);
+  function measure(n) {
+    n.children.forEach(measure);
+    n.height = Math.max(n.h, stack(n.children));
+  }
+  measure(root);
+  if (!sides.size) {
+    let sum = 0, best = Infinity, split = 0;
+    const total = stack(root.children) + gap;
+    root.children.forEach((n,i) => {
+      sum += n.height + gap;
+      const difference = Math.abs(total - 2 * sum);
+      if (difference <= best) { best = difference; split = i + 1; }
+    });
+    root.children.forEach((n,i) => sides.set(n.id, i < split ? 1 : -1));
+  }
+  // Rows keep their side, but each side always follows Sort_Order.
+  const group = side => root.children.filter(n => sides.get(n.id) === side);
+  for (const n of root.children) {
+    if (!sides.has(n.id)) sides.set(n.id, stack(group(1)) <= stack(group(-1)) ? 1 : -1);
+  }
+  root.x = root.y = 0;
+  function place(parent, list, side) {
+    let y = parent.y - stack(list) / 2;
+    for (const n of list) {
+      n.side = side;
+      n.x = parent.x + side * ((parent.w + n.w) / 2 + 92);
+      n.y = y + n.height / 2;
+      place(n,n.children,side);
+      y += n.height + gap;
+    }
+  }
+  place(root, group(1), 1);
+  place(root, group(-1), -1);
+}
+
 const CanvasStage = (() => {
-  const GAP = 16, WIDTH = 200, MIN_W = 120, MIN_H = 48;
   const pointers = new Map();
   let mapId = '', viewport, world, view, drag = null, pinch = null, safari = null, deferred = false;
   let views;
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
   const zoom = n => clamp(n, .25, 2);
-  const getViews = () => views || (views = lsGet('in.view', {}));
-  const mode = id => getViews()[id]?.mode === 'canvas' ? 'canvas' : 'outline';
+  const getViews = () => views || (views = lsGet('in.map47', {}));
+
+  let folds;
+  const sessions = new Map();
+  let session, nodes, button, frame, first, pendingMode, anchor;
+  // Navigation can override the current history entry. Only the switch saves a preference.
+  function choose(id, next) {
+    if (hashRoot() === id) history.replaceState({...history.state,viewMode:next, mapVersion:47}, '');
+    else pendingMode = {id,next};
+  }
+  function mode(id) {
+    if (!id) return 'outline';
+    if (pendingMode?.id === id && hashRoot() === id) {
+      choose(id,pendingMode.next);
+      pendingMode = null;
+    }
+    return (hashRoot() === id && history.state?.mapVersion === 47 && history.state.viewMode) || getViews()[id]?.mode ||
+      (CardSheet.wide.matches ? 'canvas' : 'outline');
+  }
   function remember() {
     if (!view) return;
-    getViews()[mapId] = {mode: 'canvas', x: view.x, y: view.y, scale: view.scale};
-    lsSet('in.view', getViews());
-  }
-  function choose(id, next) {
-    const old = getViews()[id] || {};
-    getViews()[id] = {...old, mode: next};
-    lsSet('in.view', getViews());
+    getViews()[mapId] = {...getViews()[mapId], ...view};
+    lsSet('in.map47', getViews());
   }
   function busy() { return pointers.size > 0 || !!safari || CardSheet.busy(); }
   function requestRender() {
     if (busy()) { deferred = true; return; }
     // A sync must never tear down an active contenteditable (including IME).
     const panel = SideEditor.active();
-    const missing = panel && SideEditor.target() && !alive(editableItem(SideEditor.target()));
+    const missing = panel && SideEditor.target() && !dateFromId(SideEditor.target()) && !alive(editableItem(SideEditor.target()));
     if (creating && !panel && !viewport.hidden) {
       draw(mapId);
       return;
     }
-    if (!missing && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) {
+    if (!missing && (!view || liveRow(root) || dateFromId(root)) && (document.activeElement?.classList.contains('t') || (panel && (pickerOpen || cmd)))) {
       if (panel) scheduleCards();
       return;
     }
@@ -40,70 +89,56 @@ const CanvasStage = (() => {
   function apply() {
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     layer.style.transform = world.style.transform;
+
+    viewport.classList.toggle('tiny', view.scale < .4);
     if (layer.scale !== view.scale) {
       layer.scale = view.scale;
+      viewport.style.setProperty('--hit', 42/view.scale + 'px');
       marker.setAttribute('markerWidth', 8/view.scale);
       marker.setAttribute('markerHeight', 8/view.scale);
-      viewport.style.setProperty('--inverse', 1/view.scale);
-      viewport.classList.toggle('tiny', view.scale < .4);
     }
-    if (selected) deselect();
-    viewport.style.setProperty('--handle', (44 / view.scale) + 'px');
-    viewport.style.setProperty('--grip', (12 / view.scale) + 'px');
+    positionButton();
   }
   function layoutViewport() {
     if (!viewport || viewport.hidden) return;
     const bar = document.querySelector('#viewBar');
     viewport.style.top = (bar.hidden ? document.querySelector('header') : bar).getBoundingClientRect().bottom + 'px';
   }
-  function visibleChildren(id, index = Tasks.indexRows().children, edit) {
-    return (index.get(id) || []).map(it => it.id === edit?.id ? edit : it)
-      .filter(it => it.title.trim() || index.has(it.id));
-  }
   function liveRow(id) {
     const row = items.get(id);
     return alive(row) && !Tasks.inTrash(row) ? row : null;
   }
-  // Keep label offsets in the displayed string, including after whitespace folding.
-  function caption(it, small = false) {
+  function caption(it) {
     const title = it.title.trim() ? plainTitle(it.title) : '（無題）';
     const targets = new Set(links(title).map(link => link.start));
     let text = '', pos = 0;
     const spans = [];
-    function append(value) {
-      if (small) value = value.replace(/\s+/g, ' ').replace(/^ /, !text || text.endsWith(' ') ? '' : ' ');
-      text += value;
-    }
     for (const match of title.matchAll(REF)) {
-      append(title.slice(pos, match.index));
+      text += title.slice(pos, match.index);
       const id = match[1] || match[2], ref = items.get(id), start = text.length;
-      append(alive(ref) ? linkLabel(ref.title) : '（削除済み）');
+      text += alive(ref) ? linkLabel(ref.title) : '（削除済み）';
       if (targets.has(match.index) && liveRow(id))
-        spans.push({start, end:text.length, id, source:it.id});
+        spans.push({start, end:text.length, id});
       pos = match.index + match[0].length;
     }
-    append(title.slice(pos));
-    return {text:small ? text.trimEnd() : text, spans};
+    text += title.slice(pos);
+    return {text, spans};
   }
-  function paintCaption(node, {text, spans}, limit = text.length) {
+  function paintCaption(node, {text, spans}) {
     let pos = 0;
-    if (!spans.length) { node.textContent = text.slice(0, limit) + (limit < text.length ? '…' : ''); return; }
-    node.replaceChildren();
     for (const span of spans) {
-      if (span.start >= limit) break;
       const link = document.createElement('span');
       link.className = 'canvas-link';
       link.dataset.target = span.id;
-      link.dataset.source = span.source;
-      link.textContent = text.slice(span.start, Math.min(limit, span.end));
+      link.textContent = text.slice(span.start, span.end);
       node.append(text.slice(pos, span.start), link);
       pos = span.end;
     }
-    node.append(text.slice(pos, limit), limit < text.length ? '…' : '');
+    node.append(text.slice(pos));
   }
   // Derived only from the currently visible rows. Keep source offsets intact.
-  let shown = new Map(), selected, layer, marker, removeButton;
-  const adjacent = new Map();
+
+  let shown = new Map(), layer, marker;
   function links(title) {
     const result = [];
     if (!title.includes('[[')) return result;
@@ -206,139 +241,8 @@ const CanvasStage = (() => {
     parent.append(node);
     return node;
   }
-  function center(card) {
-    const w = card.offsetWidth/2, h = card.offsetHeight/2;
-    return {x:parseFloat(card.style.left)+w, y:parseFloat(card.style.top)+h, w,h};
-  }
-  function route(edge) {
-    const a = center(edge.from), b = center(edge.to);
-    const dx = b.x-a.x, dy = b.y-a.y;
-    const horizontal = Math.abs(dx)-a.w-b.w >= Math.abs(dy)-a.h-b.h;
-    const x = horizontal ? Math.sign(dx) : 0, y = horizontal ? 0 : Math.sign(dy);
-    const u = a.x+x*a.w, v = a.y+y*a.h, s = b.x-x*b.w, t = b.y-y*b.h;
-    const k = Math.max(6, Math.hypot(s-u,t-v)*.4);
-    const d = 'M'+u+' '+v+' C'+[u+x*k,v+y*k,s-x*k,t-y*k,s,t].join(' ');
-    edge.path.setAttribute('d',d);
-    edge.hit.setAttribute('d',d);
-  }
-  function deselect() {
-    selected?.path.classList.remove('chosen');
-    selected = null;
-    removeButton.hidden = true;
-  }
-  function select(edge, p) {
-    selected = edge;
-    edge.path.classList.add('chosen');
-    removeButton.hidden = false;
-    removeButton.style.left = clamp(p.x-45, 0, viewport.clientWidth-removeButton.offsetWidth)+'px';
-    // Never open under the finger: the click of the same tap would remove the line.
-    removeButton.style.top = (p.y < 60 ? p.y+18 : p.y-54)+'px';
-    suppressClick = true;
-  }
-  function drawLines() {
-    deselect();
-    adjacent.clear();
-    layer.replaceChildren(marker);
-    const cards = new Map([...world.querySelectorAll('.canvas-card')].map(c => [c.dataset.id,c]));
-    const pairs = new Map();
-    for (const [id,from] of cards) {
-      adjacent.set(id, new Set());
-      if (from.classList.contains('divider')) continue;
-      for (const b of from._targets) {
-        const to = cards.get(b);
-        if (!to || to === from || to.classList.contains('divider')) continue;
-        const key = [id,b].sort().join('/');
-        const edge = pairs.get(key);
-        if (edge) {
-          if (edge.from !== from) edge.path.setAttribute('marker-start','url(#lineArrow)');
-          continue;
-        }
-        const path = svg('path', {class:'wire','marker-end':'url(#lineArrow)'});
-        const hit = svg('path', {class:'wire-hit'});
-        hit.edge = {from,to,path,hit};
-        pairs.set(key, hit.edge);
-      }
-    }
-    for (const edge of pairs.values()) {
-      for (const c of [edge.from,edge.to]) adjacent.get(c.dataset.id).add(edge);
-      route(edge);
-    }
-  }
-  function cancelLine() {
-    if (!drag?.wire) return;
-    drag.target?.classList.remove('destination');
-    drag.wire.remove();
-    document.body.classList.remove('connecting');
-    drag = null;
-  }
-  function follow(e,p) {
-    const hit = document.elementFromPoint(e.clientX,e.clientY);
-    let card = hit?.closest('.canvas-card');
-    if (card && hit.closest('.port')) {
-      const r = card.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) card = null;
-    }
-    drag.target?.classList.remove('destination');
-    drag.target = card && card !== drag.source && !card.classList.contains('divider') ? card : null;
-    drag.target?.classList.add('destination');
-    drag.wire.setAttribute('d','M'+drag.anchor+' L'+[(p.x-view.x)/view.scale,(p.y-view.y)/view.scale]);
-  }
-  function sizeCard(card, p) {
-    card.style.width = (p.w ?? WIDTH) + 'px';
-    card.style.height = p.h == null ? '' : p.h + 'px';
-    const tx = card.querySelector('.canvas-title');
-    card.querySelector('.canvas-children')?.remove();
-    const inline = card.querySelector('.canvas-inline');
-    if (inline) inline.hidden = false;
-    paintCaption(tx, card._caption);
-    card.classList.toggle('canvas-sized', p.h != null);
-    if (p.h != null && inline && !card.classList.contains('divider')) {
-      const available = tx.clientHeight;
-      tx.style.flex = 'none';
-      const lines = Math.min(3, inline.children.length, Math.floor((available - tx.scrollHeight - 2) / 14));
-      tx.style.flex = '';
-      if (lines > 0) {
-        inline.hidden = true;
-        const list = document.createElement('div');
-        list.className = 'canvas-children';
-        for (let i = 0; i < lines; i++) {
-          const line = document.createElement('div');
-          line.append(inline.children[i].cloneNode(true));
-          if (i === lines - 1 && inline.children.length > lines) {
-            const rest = document.createElement('span');
-            rest.className = 'canvas-rest';
-            rest.textContent = 'ほか' + (inline.children.length - lines) + '件';
-            line.prepend(rest);
-          }
-          list.append(line);
-        }
-        card.querySelector('.canvas-meta').after(list);
-      }
-    }
-    if (p.h != null && tx.scrollHeight > tx.clientHeight) {
-      const chars = Array.from(card._caption.text);
-      let lo = 0, hi = chars.length;
-      while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2);
-        tx.textContent = chars.slice(0, mid).join('') + '…';
-        if (tx.scrollHeight <= tx.clientHeight) lo = mid; else hi = mid - 1;
-      }
-      paintCaption(tx, card._caption, chars.slice(0, lo).join('').length);
-    }
-  }
-  function positionCard(card, p) {
-    card.style.left = p.x + 'px'; card.style.top = p.y + 'px';
-  }
-  function cardFor(it, index) {
-    const c = document.createElement('div'); c.className = 'canvas-card'; c.dataset.id = it.id;
-    c.setAttribute('role', 'button'); c.tabIndex = 0;
-    c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CardSheet.open(mapId, c); } });
-    fillCard(c, it, visibleChildren(it.id, index));
-    return c;
-  }
-  function fillCard(c, it, children) {
+  function fillCard(c, it) {
     showColor(c, it);
-    c.classList.toggle('divider', divider(it.title));
     const s = state(it), meta = document.createElement('div'); meta.className = 'canvas-meta';
     if (s !== 'none') {
       const label = StatusMenu.label(it);
@@ -352,183 +256,251 @@ const CanvasStage = (() => {
       meta.append(m);
     }
     if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
-    if (children.length) {
-      const count = document.createElement('span');
-      count.className = 'canvas-count';
-      const inline = document.createElement('span');
-      inline.className = 'canvas-inline';
-      for (const child of children) {
-        if (!child.title.trim() || divider(child.title)) continue;
-        const name = document.createElement('span');
-        paintCaption(name, caption(child, true));
-        if (!name.textContent) continue;
-        if (['done','cancel'].includes(state(child))) name.className = 'canvas-strike';
-        inline.append(inline.childElementCount ? '・' : '', name);
-      }
-      count.append(inline);
-      if (inline.childElementCount) meta.append(count);
-    }
-    const t = document.createElement('div'); t.className = 'canvas-title';
+
+    const t = document.createElement('div');
+    t.className = 'canvas-title';
     if (s === 'done' || s === 'cancel') t.classList.add('canvas-strike');
-    c._targets = new Set();
-    for (const row of [it, ...children]) {
-      for (const link of links(row.title)) c._targets.add(link.id);
+    const label = it.id === mapId ? caption(it) : cardTitle(it);
+    paintCaption(t,label);
+    c.setAttribute('aria-label',label.text);
+    c.append(t,meta);
+  }
+
+  function buildTree(id,index,editedRoot) {
+    folds ||= lsGet('in.mapFolds', {});
+    nodes = new Map();
+    shown.clear();
+    function visit(it,depth,visible,parent) {
+      const children = index.get(it.id) || [];
+      const n = {id:it.id,it,parent,children:[],count:0,open:depth === 0 || (folds[it.id] ?? depth < 2)};
+      if (visible) {
+        nodes.set(it.id,n);
+        shown.set(it.id,it);
+      }
+      for (const child of children) {
+        if (divider(child.title) || (!child.title.trim() && !index.has(child.id))) continue;
+        const next = visit(child,depth+1,visible && n.open,n);
+        n.count += 1 + next.count;
+        if (visible && n.open) n.children.push(next);
+      }
+      return n;
     }
-    c._caption = cardTitle(it); c.setAttribute('aria-label', c._caption.text || '区切り線');
-    const h = document.createElement('span'); h.className = 'canvas-handle'; h.setAttribute('aria-hidden', 'true');
-    c.replaceChildren(t, meta, h);
-    if (!divider(it.title)) {
-      for (const side of ['top','right','bottom','left']) {
-        const port = document.createElement('span');
-        port.className = 'port ' + side;
-        port.setAttribute('aria-hidden','true');
-        c.append(port);
+    const centre = visit(editedRoot || liveRow(id) || {...blank(id),title:dateFromId(id)},0,true,null);
+    for (const n of nodes.values()) {
+      n.targets = links(n.it.title).map(l=>l.id);
+      const target = n.targets[0];
+      if (!n.parent || !target || target === n.id || !nodes.has(target) || !bareLink(n.it,target,index)) continue;
+      // Keep a destination if another collapsed link already points to it.
+      if (n.destination) continue;
+      nodes.get(target).destination = true;
+      (n.parent.extra ||= []).push(target);
+      nodes.delete(n.id);
+      shown.delete(n.id);
+    }
+    for (const n of nodes.values()) n.children = n.children.filter(c=>nodes.has(c.id));
+    return centre;
+  }
+
+  function drawLines() {
+    layer.replaceChildren(marker);
+    const edges = new Set();
+    for (const n of nodes.values()) {
+      if (n.parent) {
+        const p=n.parent, a=p.x+n.side*p.w/2, b=n.x-n.side*n.w/2, mid=(a+b)/2;
+        svg('path',{class:'branch',d:'M'+a+' '+p.y+' C'+mid+' '+p.y+' '+mid+' '+n.y+' '+b+' '+n.y});
+      }
+      for (const id of [...n.targets,...(n.extra || [])]) {
+        const other = nodes.get(id);
+        if (!other || other === n) continue;
+        const key = JSON.stringify([id,n.id].sort());
+        if (edges.has(key)) continue;
+        edges.add(key);
+        const dx=other.x-n.x, dy=other.y-n.y, length=Math.hypot(dx,dy);
+        const cx=(n.x+other.x)/2-52*dy/length, cy=(n.y+other.y)/2+52*dx/length;
+        function endPoint(a) {
+          const x=cx-a.x, y=cy-a.y;
+          const k=Math.min(a.w/2/Math.abs(x),a.h/2/Math.abs(y));
+          return (a.x+x*k)+' '+(a.y+y*k);
+        }
+        const path=svg('path',{class:'wire',d:'M'+endPoint(n)+' Q'+cx+' '+cy+' '+endPoint(other),
+          'marker-end':'url(#lineArrow)'});
+        if (other.targets.includes(n.id) || other.extra?.includes(n.id)) path.setAttribute('marker-start','url(#lineArrow)');
       }
     }
   }
-  // Patch card contents only. Keep pointer capture, stacking and the viewport intact.
-  function preview(id, title) {
-    const edit = editableItem(id);
-    if (!edit || !view) return;
-    for (const card of world.children) {
-      if (card === previewBox) continue;
-      const it = items.get(card.dataset.id);
-      if (it.id !== id && it.id !== edit.parent) continue;
-      const changed = {...edit, title};
-      const children = visibleChildren(it.id, undefined, changed);
-      if (it.id === edit.parent && isDraft(id) && title.trim()) {
-        if (draftFirst) children.unshift(changed); else children.push(changed);
-      }
-      fillCard(card, it.id === id ? changed : it, children);
-      sizeCard(card, placementOf(it.id));
-    }
-    drawLines();
-  }
-  // Structural actions call render synchronously. Coalesce other saves, such as
-  // marker toggles, without touching the editor or interrupting a drag.
-  let cardFrame;
   function scheduleCards() {
-    if (cardFrame) return;
-    cardFrame = requestAnimationFrame(() => {
-      cardFrame = null;
-      if (!view || !SideEditor.active()) return;
-      if (pointers.size) { scheduleCards(); return; }
-      draw(mapId);
-      const active = document.activeElement;
-      if (active?.matches('.t[data-id]') && !active.dataset.painted) preview(active.dataset.id, editorTitle(active));
-      markCard(mapId, SideEditor.target());
+    if (frame || !view) return;
+    frame=requestAnimationFrame(()=>{
+      frame=null;
+      if (!view) return;
+      if (busy()) { deferred=true; return; }
+      const index=Tasks.indexRows().children;
+      let editedRoot;
+      for (const id of Object.keys(textTimers)) {
+        const t=elOf(id), it=editableItem(id);
+        if (!it || !t || t.dataset.painted) continue;
+        const edit={...it,title:editorTitle(t)};
+        if (id===root) editedRoot=edit;
+        const group=index.get(it.parent) || [];
+        if (isDraft(id)) { index.set(it.parent,[...group,edit]); }
+        else index.set(it.parent,group.map(r=>r.id===id ? edit : r));
+      }
+      draw(root,index,editedRoot);
     });
   }
-  function stackCards() {
-    // Stable sort keeps outline order for equal timestamps and for automatic placements.
-    const cards = [...world.children];
-    const timestamp = card => getPlacement(placementMap(), card.dataset.id)?.updatedAt || '';
-    cards.sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
-    cards.forEach((card, i) => { card.style.zIndex = i + 1; });
-  }
-  // Navigation alone must not enqueue newly calculated placements.
-  // Those positions stay put when rows are added or removed around them.
-  const automatic = new Map();
-  // Home has an empty parent in Items. Placements needs a non-empty map key.
-  const placementMap = () => mapId || '@home';
-  const placementOf = id => getPlacement(placementMap(), id) || automatic.get(placementKey(mapId, id));
-  // Once a card is arranged, save its neighbours too. Otherwise the next
-  // visit would lay them out again below the card that was moved.
-  function keepLayout() {
-    for (const card of world.children) {
-      const p = placementOf(card.dataset.id);
-      if (p && !getPlacement(placementMap(), card.dataset.id)) putPlacement(p);
-    }
-  }
-  let previewBox;
-  function clearPreview() {
-    previewBox?.remove();
-    previewBox = null;
-    document.querySelector('#canvasEmpty').hidden = !!world.childElementCount;
-  }
-  function showPreview(x, y) {
-    previewBox = document.createElement('div');
-    previewBox.className = 'canvas-preview';
-    positionCard(previewBox, {x,y});
-    world.append(previewBox);
-  }
-  function place(start, it) {
-    clearPreview();
-    keepLayout();
-    if (mapId !== it.parent) {
-      // A virtual date may have acquired a different ID during a pull.
-      mapId = it.parent;
-      remember();
-    }
-    putPlacement({mapId:placementMap(), itemId:it.id, x:start.x, y:start.y,
-      w:null, h:null, updatedAt:nowIso()});
-    draw(mapId);
-    if (SideEditor.active()) markCard(mapId, it.id);
-  }
-  function draw(id, index = Tasks.indexRows().children) {
-    cancelAnimationFrame(cardFrame); cardFrame = null;
+  function draw(id, index = Tasks.indexRows().children, editedRoot) {
+    cancelAnimationFrame(frame); frame = null;
     if (!viewport) {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
     }
-    if (drag?.wire) { cancelLine(); pointers.clear(); }
     const entering = mapId !== id || viewport.hidden;
     mapId = id; viewport.hidden = false; document.body.classList.add('canvas-mode');
-    if (entering) outlineFrame.scrollTop = 0;
+    if (entering && !SideEditor.active()) outlineFrame.scrollTop = 0;
     layoutViewport();
     const saved = getViews()[id];
-    view = saved && Number.isFinite(saved.scale) && Number.isFinite(saved.x) && Number.isFinite(saved.y)
-      ? {x:saved.x, y:saved.y, scale:zoom(saved.scale)}
-      : {x:12, y:12, scale:zoom(Math.min(1, (viewport.clientWidth - 24) / (WIDTH * 2 + GAP)))};
-    apply(); remember();
-    world.replaceChildren();
-    const pendingMemo = creating && !SideEditor.active();
-    let children = visibleChildren(id, index);
-    if (pendingMemo) children = children.filter(it => it.id !== creating.id);
-    shown = new Map(children.map(it => [it.id,it]));
-    const empty = document.querySelector('#canvasEmpty');
-    empty.hidden = children.length !== 0 || !!creating;
-    const missing = [], placed = [];
-    let bottom = -Infinity;
-    for (const it of children) {
-      const card = cardFor(it, index); world.append(card);
-      const p = placementOf(it.id);
-      if (!p) {
-        sizeCard(card, {});
-        missing.push([it, card]);
-        continue;
+
+    if (entering) {
+      first=null;
+      if (!sessions.has(id)) sessions.set(id,{sides:new Map()});
+      session=sessions.get(id);
+      view=Number.isFinite(saved?.scale) ? {x:saved.x,y:saved.y,scale:saved.scale} : null;
+    }
+    const centre=buildTree(id,index,editedRoot);
+    const fragment=document.createDocumentFragment();
+    for (const n of nodes.values()) {
+      const c=n.card=document.createElement('div');
+      c.className='canvas-card'+(n===centre?' centre':'');
+      c.dataset.id=n.id;
+      fillCard(c,n.it);
+      if (n!==centre && n.count) {
+        const b=document.createElement('button');
+        b.className='fold';
+        b.setAttribute('aria-expanded',String(n.open));
+        b.setAttribute('aria-label',n.open?'閉じる':n.count+'件を開く');
+        b.textContent=n.open?'−':n.count;
+        c.append(b);
       }
-      positionCard(card,p); sizeCard(card,p);
-      placed.push([card, p]);
+      fragment.append(c);
     }
-    // Read natural heights together before writing automatic positions.
-    const heights = missing.map(([, card]) => card.offsetHeight);
-    for (const [card, p] of placed) {
-      bottom = Math.max(bottom, p.y + card.offsetHeight);
+    world.replaceChildren(fragment);
+    for (const n of nodes.values()) { n.w=n.card.offsetWidth; n.h=n.card.offsetHeight; }
+    // Split afresh on opening a page whose rows changed since the last split.
+    const order=centre.children.map(n=>n.id).join();
+    if (entering && order!==session.order) session.sides.clear();
+    if (!session.sides.size) session.order=order;
+    layoutMindMap(centre,session.sides);
+    let w=0,h=0;
+    for (const n of nodes.values()) {
+      n.card.style.left=n.x-n.w/2+'px';
+      n.card.style.top=n.y-n.h/2+'px';
+      n.card.classList.toggle('left',n.side<0);
+      w=Math.max(w,Math.abs(n.x)+n.w/2+24);
+      h=Math.max(h,Math.abs(n.y)+n.h/2+16);
     }
-    let y = Number.isFinite(bottom) ? bottom + GAP : 0, rowH = 0;
-    missing.forEach(([it, card], i) => {
-      const p = {mapId:placementMap(), itemId:it.id, x:(i % 2) * (WIDTH + GAP), y, w:null, h:null, updatedAt:''};
-      positionCard(card,p);
-      rowH = Math.max(rowH, heights[i]);
-      automatic.set(placementKey(id, it.id), p);
-      if (i % 2 === 1) { y += rowH + GAP; rowH = 0; }
-    });
-    stackCards();
+    if (!view) {
+      const x=viewport.clientWidth/2,y=viewport.clientHeight/2;
+      view={x,y,scale:Math.max(.6,Math.min(1,x/w,y/h))};
+    }
+    if (anchor && nodes.has(anchor.id)) {
+      const n=nodes.get(anchor.id);
+      view.x+=(anchor.x-n.x)*view.scale;
+      view.y+=(anchor.y-n.y)*view.scale;
+      remember();
+    }
+    anchor=null;
     drawLines();
-    if (pendingMemo || (creating && isDraft(creating.id))) showPreview(creating.x, creating.y);
+    select(session.selected);
+    apply();
+  }
+  function select(id) {
+    session.selected=id;
+    world.querySelector('.reading')?.classList.remove('reading');
+    nodes.get(id)?.card.classList.add('reading');
+    positionButton();
+  }
+  function positionButton() {
+    const n=nodes.get(session.selected);
+    button.hidden=!n || n.id===mapId;
+    if (button.hidden) return;
+    const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
+    const sheet=$('#cardSheet');
+    const bottom=viewport.clientHeight-(sheet.hidden ? 0 : sheet.offsetHeight);
+    const half=n.h*view.scale/2;
+    if (x+n.w*view.scale/2<0 || x-n.w*view.scale/2>viewport.clientWidth || y+half<0 || y-half>bottom) {
+      button.hidden=true;
+      return;
+    }
+    // With a mouse, sit on the row's own top edge: it must not cover the next row to click.
+    const small=CardSheet.wide.matches;
+    button.classList.toggle('small',small);
+    if (small) {
+      button.style.left=clamp(x-58,4,viewport.clientWidth-120)+'px';
+      button.style.top=(y-half-18>=4 ? y-half-18 : y+half-6)+'px';
+      return;
+    }
+    button.style.left=clamp(x-80,4,viewport.clientWidth-164)+'px';
+    const below=y+half+7;
+    button.style.top=clamp(below+48<=bottom ? below : y-half-49,4,bottom-48)+'px';
+  }
+  function centreOn(id,up=false) {
+    if (!id || id===mapId || !liveRow(id)) return;
+    finishNavigationEdit();
+    SideEditor.rememberPanel();
+    CardSheet.remember();
+    remember();
+    if (up) {
+      if (!sessions.has(id)) sessions.set(id,{sides:new Map()});
+      sessions.get(id).selected=mapId;
+    }
+    choose(id,'canvas');
+    location.hash=encodeURIComponent(id);
+  }
+  function keydown(e) {
+    if (!view || !CardSheet.wide.matches || e.defaultPrevented || e.isComposing || e.keyCode===229 ||
+        e.target.closest('input,textarea,select,[contenteditable],#memo,#sideEditor') ||
+        Search.isOpen() || StatusMenu.active() || pickerOpen || cmd || e.altKey || e.ctrlKey) return;
+    const current=nodes.get(session.selected);
+    if (current && ['Tab','Enter'].includes(e.key)) { e.preventDefault(); return; }
+    const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    if (e.metaKey) {
+      if (e.key==='ArrowDown') centreOn(current?.id);
+      if (e.key==='ArrowUp') centreOn(items.get(root)?.parent,true);
+      return;
+    }
+    const start=current || nodes.get(root);
+    let best=Infinity, next;
+    for (const n of nodes.values()) {
+      const dx=n.x-start.x,dy=n.y-start.y;
+      const [x,y]=direction, forward=x*dx+y*dy;
+      const distance=Math.hypot(dx,dy)+Math.abs(y*dx-x*dy);
+      if (forward>0 && distance<best) { best=distance; next=n; }
+    }
+    if (next) {
+      select(next.id);
+      reveal(next.card,Infinity);
+    }
   }
   function hide() {
-    first = null;
-    if (viewport) { deselect(); layer.replaceChildren(marker); adjacent.clear(); shown.clear(); revert(); pointers.clear(); pinch = null; safari = null; deferred = false; viewport.hidden = true; world.replaceChildren(); }
+    first=drag=pinch=safari=null;
+    pointers.clear();
+    deferred=false;
+    if (viewport) {
+      viewport.hidden=true;
+      world.replaceChildren();
+      layer.replaceChildren(marker);
+      shown.clear();
+    }
     document.body.classList.remove('canvas-mode');
-    mapId = ''; view = null;
+    mapId=''; view=null;
   }
   function controls(id, show) {
     const sw = document.querySelector('#viewSwitch');
-    sw.hidden = id == null || !document.querySelector('#login').hidden;
+    sw.hidden = !id || !document.querySelector('#login').hidden;
     if (sw.hidden) return;
     const next = show ? 'outline' : 'canvas';
-    sw.title = show ? 'アウトラインに切り替え' : 'キャンバスに切り替え';
+    sw.title = show ? 'アウトラインに切り替え' : 'マインドマップに切り替え';
     sw.setAttribute('aria-label', sw.title);
     for (const icon of sw.children) icon.toggleAttribute('hidden', icon.dataset.mode !== next);
     sw.onclick = () => {
@@ -540,8 +512,10 @@ const CanvasStage = (() => {
         a?.blur(); focusId = null; showTb(false);
       }
       // A previous visit to Search or Cards may have remembered an older mode.
-      history.replaceState({...history.state, viewMode:next}, '');
-      choose(id, next); render();
+      choose(id,next);
+      getViews()[id] = {...getViews()[id],mode:next};
+      lsSet('in.map47',getViews());
+      render();
     };
   }
   function point(e) { const r = viewport.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
@@ -555,156 +529,25 @@ const CanvasStage = (() => {
     view.y = to.y - (from.y - view.y) * ratio;
     view.scale = n; apply();
   }
-  function revert() {
-    cancelLine();
-    if (drag?.card) { positionCard(drag.card, drag.base); sizeCard(drag.card,drag.base); drag.card.style.zIndex = drag.z; adjacent.get(drag.card.dataset.id)?.forEach(route); }
-    drag = null;
-  }
-  let first = null, suppressClick = false;
-  // Compare screen-space distances only on the pressed card. A wrapped link
-  // has one rectangle per line. The inline preview may be clipped by CSS.
-  function pick(card, x, y) {
-    if (!card || viewport.classList.contains('tiny') || card.classList.contains('divider')) return;
-    let best = Infinity, result;
-    const label = card.querySelector('.canvas-mark span + span')?.getBoundingClientRect();
-    const onLabel = label && x >= label.left && x <= label.right && y >= label.top && y <= label.bottom;
-    function offer(distance, action) {
-      if (distance < best) { best = distance; result = action; }
-    }
-    for (const node of card.querySelectorAll('.canvas-link,.canvas-box,.port,.canvas-handle')) {
-      const box = node.matches('.canvas-box');
-      const clip = node.closest('.canvas-inline,.canvas-children>div');
-      const bounds = clip?.getBoundingClientRect();
-      for (const r of node.getClientRects()) {
-        if (!r.width || !r.height) continue;
-        if (node.matches('.port,.canvas-handle')) {
-          if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-          const port = node.matches('.port');
-          const cx = port ? r.left+r.width/2 : r.right-8;
-          const cy = port ? r.top+r.height/2 : r.bottom-8;
-          offer(Math.hypot(x-cx,y-cy), port ? {port:node} : {resize:true});
-          continue;
-        }
-        if (onLabel) continue;
-        const right = clip ? Math.min(r.right, bounds.right -
-          (clip.scrollWidth > clip.clientWidth ? 11 * view.scale : 0)) : r.right;
-        if (right <= r.left) continue;
-        const dx = Math.max(0, r.left-x, x-right), dy = Math.max(0, r.top-y, y-r.bottom);
-        if (box) {
-          if (Math.abs(x-r.left-r.width/2) <= Math.max(15,r.width/2) &&
-              Math.abs(y-r.top-r.height/2) <= Math.max(15,r.height/2))
-            offer(Math.hypot(dx,dy), {tap:{box:true,id:card.dataset.id}});
-        } else if (dx <= (clip ? 6 : 0) && dy <= (clip ? 10 : 0)) {
-          offer(Math.hypot(dx,dy), {tap:{id:card.dataset.id, target:node.dataset.target, source:node.dataset.source}});
-        }
-      }
-    }
-    // Expanded padding must not take a tap on ordinary title or due text.
-    if (result?.tap && best > 0) {
-      const range = document.createRange();
-      for (const text of card.querySelectorAll('.canvas-title,.canvas-due,.canvas-rest')) {
-        range.selectNodeContents(text);
-        for (const r of range.getClientRects()) {
-          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
-        }
-      }
-    }
-    return result;
-  }
-  function activate(tap) {
-    const row = liveRow(tap.id);
-    // The click of the same tap must not land on the page or notice that follows.
-    suppressClick = true;
-    if (!row || row.parent !== mapId || root !== mapId || hashRoot() !== mapId) return;
-    finishNavigationEdit();
-    if (tap.box && state(row) !== 'none') {
-      Tasks.change(row.id, toggleBox, null, () => render());
-      return;
-    }
-    const source = tap.source && liveRow(tap.source);
-    if (tap.target && tap.target !== mapId && liveRow(tap.target) && source &&
-        (source === row || source.parent === row.id) && links(source.title).some(l => l.id === tap.target)) {
-      remember();
-      CardSheet.close();
-      location.hash = encodeURIComponent(tap.target);
-      return;
-    }
-    const card = [...world.children].find(c => c.dataset.id === row.id);
-    if (card) CardSheet.open(mapId, card);
-  }
-  const presses = new WeakMap();
-  // The panel can cover the original screen point before the next press.
-  function intercept(e) {
-    suppressClick = false;
-    if (drag?.wire && e.pointerId !== drag.id && !viewport.contains(e.target)) cancelLine();
-    if (removeButton.contains(e.target)) return;
-    deselect();
-    const hit = first;
-    first = null;
-    if (presses.get(e)?.tap || e.target.closest('.port,.wire-hit')) return;
-    if (hit?.empty) {
-      if (!busy() && e.button === 0 && e.pointerType === hit.type && hit.map === mapId &&
-          e.timeStamp - hit.time <= 400 && Math.hypot(e.clientX-hit.x, e.clientY-hit.y) <= (hit.type === 'touch' ? 20 : 5) &&
-          e.target.closest('#canvas') && !e.target.closest('.canvas-card')) {
-        e.stopImmediatePropagation();
-        down(e);
-        if (drag) drag.empty = hit;
-      }
-      return;
-    }
-    if (!hit || busy() || e.pointerType !== 'mouse' || e.button !== 0 || hit.map !== mapId ||
-        !CardSheet.wide.matches || e.timeStamp - hit.time > 400 ||
-        Math.hypot(e.clientX-hit.x, e.clientY-hit.y) > 5 ||
-        !e.target.closest('#canvas, #sideEditor')) return;
-    const card = e.target.closest('.canvas-card');
-    if (card && card.dataset.id !== hit.id) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    // Keep normal capture and drag handling, including a drag on the second press.
-    down(e);
-    if (drag) drag.hit = hit;
-  }
-  function enter(hit) {
-    suppressClick = true;
-    if (hit.map !== mapId || hashRoot() !== mapId ||
-        !visibleChildren(mapId).some(it => it.id === hit.id)) return;
-    view = hit.view;
-    remember();
-    const canvas = visibleChildren(hit.id).length > 0;
-    SideEditor.enterCard(mapId, hit.id, hit.panel, canvas ? 'canvas' : 'outline');
-  }
+  let suppressClick=false;
   function down(e) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.button!==0 || button.contains(e.target)) return;
     e.preventDefault();
-    if (creating && creating.id === SideEditor.target() && !editableItem(creating.id)?.title.trim()) SideEditor.close();
-    else SideEditor.finish();
-    const p = point(e); pointers.set(e.pointerId, p);
-    try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
-    if (pointers.size === 2) {
-      revert(); pinch = midpoint(); return;
-    }
-    if (pointers.size > 2 || pinch) return;
-    // Closing the memo or an empty side draft can redraw the world during pointerdown.
-    // Touch target adjustment can snap a narrow line to a nearby port.
-    const exact = e.pointerType === 'touch' && document.elementFromPoint(e.clientX,e.clientY);
-    const target = exact && (exact.edge || e.target.closest('.port')) ? exact : e.target;
-    const hit = target.closest('.canvas-card');
-    const card = hit && !hit.isConnected ? [...world.children].find(c => c.dataset.id === hit.dataset.id) : hit;
-    const action = presses.get(e);
-    const port = action?.port || (!action && target.closest('.port'));
-    if (port && card) {
-      const a = center(card);
-      const x = a.x + (port.matches('.left') ? -a.w : port.matches('.right') ? a.w : 0);
-      const y = a.y + (port.matches('.top') ? -a.h : port.matches('.bottom') ? a.h : 0);
-      drag = {id:e.pointerId,source:card,start:p,anchor:[x,y],wire:svg('path',{class:'wire chosen'})};
-      document.body.classList.add('connecting');
-      follow(e,p);
+    const p=point(e);
+    viewport.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,p);
+    if (pointers.size>1) {
+      first=drag=null;
+      pinch=midpoint();
       return;
     }
-    const base = card && placementOf(card.dataset.id);
-    drag = {edge:target.edge, time:e.timeStamp, clientX:e.clientX, clientY:e.clientY, id:e.pointerId, start:p, card:base ? card : null, base, x:view.x,y:view.y, moved:false,
-      tap:action?.tap, resize:!!(base && (action ? action.resize : target.closest('.canvas-handle'))),
-      w:card?.offsetWidth,h:card?.offsetHeight,z:card?.style.zIndex,current:null};
+    const card=e.target.closest('.canvas-card');
+    const link=e.target.closest('.canvas-link');
+    const box=card?.querySelector('.canvas-box')?.getBoundingClientRect();
+    const check=box && !e.target.closest('.canvas-title,.canvas-due,.canvas-mark span+span') &&
+      Math.abs(e.clientX-box.left-box.width/2)<=15 && Math.abs(e.clientY-box.top-box.height/2)<=15;
+    drag={id:e.pointerId,start:p,x:view.x,y:view.y,item:card?.dataset.id,
+      fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -713,138 +556,88 @@ const CanvasStage = (() => {
       const n = midpoint(); changeScale(view.scale * n.d / pinch.d, pinch,n); pinch = n; return;
     }
     if (!drag || drag.id !== e.pointerId || pinch) return;
-    if (drag.wire) { follow(e,p); return; }
     const dx = p.x-drag.start.x, dy = p.y-drag.start.y;
     if (!drag.moved && Math.hypot(dx,dy) < 8) return;
-    if (!drag.moved && drag.card) drag.card.style.zIndex = world.children.length + 1;
-    drag.moved = true;
-    if (drag.hit && !drag.card) return;
-    if (!drag.card) { view.x = drag.x + dx; view.y = drag.y + dy; apply(); return; }
-    const cur = {...drag.base};
-    if (drag.resize) {
-      cur.w = Math.max(MIN_W, Math.round(drag.w + dx/view.scale));
-      cur.h = Math.max(MIN_H, Math.round(drag.h + dy/view.scale));
-      sizeCard(drag.card,cur);
-    } else {
-      cur.x = Math.round(drag.base.x + dx/view.scale); cur.y = Math.round(drag.base.y + dy/view.scale);
-      positionCard(drag.card,cur);
-    }
-    adjacent.get(drag.card.dataset.id)?.forEach(route);
-    drag.current = cur;
+    first=null;
+    drag.moved=true;
+    view.x=drag.x+dx;
+    view.y=drag.y+dy;
+    apply();
   }
-  function end(e, cancelled) {
-    if (!pointers.has(e.pointerId)) return;
-    if (!cancelled && drag?.id === e.pointerId) move(e);
-    pointers.delete(e.pointerId);
-    if (pinch) { if (pointers.size < 2) { if (!pointers.size) { pinch = null; remember(); releaseRender(); } } else pinch = midpoint(); return; }
-    if (drag?.id === e.pointerId) {
-      if (drag.wire) {
-        const {source,target,start} = drag;
-        const p = point(e);
-        cancelLine();
-        // A short edge can fit entirely under a touch handle.
-        if (!cancelled && Math.hypot(p.x-start.x,p.y-start.y) < 5) {
-          const hit = document.elementsFromPoint(e.clientX,e.clientY).find(n => n.edge);
-          if (hit) select(hit.edge,start);
-        } else if (!cancelled && target) changeLine(source.dataset.id,target.dataset.id,false);
+  function end(e,cancelled) {
+    if (!pointers.delete(e.pointerId)) return;
+    suppressClick=true;
+    const d=drag;
+    if (!pointers.size) pinch=drag=null;
+    if (!cancelled && d && !d.moved && d.id===e.pointerId) tap(d,e);
+    else remember();
+    releaseRender();
+  }
+  function tap(d,e) {
+    const n=nodes.get(d.item);
+    if (d.item && (!n || !liveRow(d.item) && !dateFromId(d.item))) return;
+    const twice=first && first.item===d.item && e.timeStamp-first.time<400 &&
+      Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
+    first=null;
+    if (d.fold && n) {
+      anchor=n;
+      folds[n.id]=!n.open;
+      lsSet('in.mapFolds',folds);
+      scheduleCards(); // includes text that is still waiting to be saved
+      return;
+    }
+    if (n && !viewport.classList.contains('tiny')) {
+      if (d.check && state(n.it)!=='none') {
+        finishNavigationEdit();
+        Tasks.change(n.id,toggleBox,null,()=>render());
+        return;
       }
-      else if (cancelled) { if (!drag.card) { view.x=drag.x; view.y=drag.y; apply(); } revert(); }
-      else {
-        const d = drag; drag = null;
-        if (d.card && d.moved && d.current) {
-          keepLayout();
-          // A drop must sort above the other cards even if the clock ties or runs behind.
-          let at = Date.now();
-          for (const card of world.children) {
-            const previous = Date.parse(getPlacement(placementMap(), card.dataset.id)?.updatedAt);
-            if (Number.isFinite(previous)) at = Math.max(at, previous + 1);
-          }
-          putPlacement({...d.current,updatedAt:new Date(at).toISOString()});
-          stackCards();
-        }
-        else if (!d.moved) {
-          if (d.edge) select(d.edge,d.start);
-          else if (d.tap) activate(d.tap);
-          else if (d.hit) enter(d.hit);
-          else if (d.card) {
-            if (!d.resize && e.pointerType === 'mouse' && CardSheet.wide.matches) {
-              first = {map:mapId, id:d.card.dataset.id, time:e.timeStamp, x:e.clientX, y:e.clientY,
-                view:{...view}, panel:SideEditor.snapshot()};
-            }
-            CardSheet.open(mapId, d.card);
-          }
-          else if (d.empty && d.empty.map === root && hashRoot() === root) {
-            suppressClick = true;
-            beginCard(d.empty.left, d.empty.top);
-          } else {
-            first = {empty:true, map:mapId, type:e.pointerType, time:d.time, x:d.clientX, y:d.clientY,
-              left:(d.start.x-d.x)/view.scale, top:(d.start.y-d.y)/view.scale};
-            CardSheet.close();
-          }
-        }
+      if (d.target && liveRow(d.target) && links(liveRow(n.id)?.title || '').some(l=>l.id===d.target)) {
+        centreOn(d.target);
+        return;
       }
     }
-    remember(); releaseRender();
+    if (!twice) first={item:d.item,time:e.timeStamp,...d.start};
+    if (!n) {
+      select(null);
+      if (twice) {
+        CardSheet.close();
+        beginCard();
+      }
+      return;
+    }
+    select(n.id);
+    if (!CardSheet.wide.matches) CardSheet.open(root,n.card);
+    else if (twice || (SideEditor.active() && SideEditor.target()!==n.id)) SideEditor.open(root,n.id);
   }
   function bind() {
-    // world.children is also the placement list. Transform a sibling layer with it.
     layer = svg('svg', {id:'canvasLines','aria-hidden':'true'}, viewport);
     world.before(layer);
     marker = svg('marker', {id:'lineArrow',viewBox:'0 0 8 8',refX:8,refY:4,
-      orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'});
+      orient:'auto-start-reverse',markerWidth:8,markerHeight:8,markerUnits:'userSpaceOnUse'});
     svg('path',{d:'M0 0 L8 4 L0 8 Z',fill:'var(--acc)'},marker);
-    removeButton = document.createElement('button');
-    removeButton.id = 'removeLine';
-    removeButton.textContent = '線を消す';
-    removeButton.hidden = true;
-    viewport.append(removeButton);
-    removeButton.onpointerdown = e => e.stopPropagation();
-    removeButton.onclick = () => {
-      const edge = selected;
-      deselect();
-      if (edge) changeLine(edge.from.dataset.id,edge.to.dataset.id,true);
-    };
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { deselect(); cancelLine(); }
-    }, true);
-    // Before the memo's document capture listener can rebuild the cards.
-    window.addEventListener('pointerdown', e => {
-      const exact = e.pointerType === 'touch' && document.elementFromPoint(e.clientX, e.clientY);
-      if (exact?.edge) return;
-      const card = (exact || e.target).closest('.canvas-card');
-      const action = pick(card, e.clientX, e.clientY);
-      if (action) presses.set(e, action);
-    }, true);
-    document.addEventListener('pointerdown', intercept, true);
-    document.addEventListener('click', e => {
+    // A sheet or a new page can appear under the finger before the compatibility click.
+    window.addEventListener('pointerdown',()=>{ suppressClick=false; },true);
+    document.addEventListener('click',e=>{
       if (!suppressClick || !e.detail) return;
-      suppressClick = false;
+      suppressClick=false;
       e.preventDefault();
       e.stopImmediatePropagation();
-    }, true);
-    document.addEventListener('wheel', () => { first = null; }, {capture:true, passive:true});
+    },true);
+    button=document.createElement('button');
+    button.id='mapFocus';
+    button.textContent='これを中心にする';
+    button.onclick=()=>centreOn(session.selected);
+    viewport.append(button);
+    document.addEventListener('keydown',keydown);
+    new ResizeObserver(()=>{ if (view) positionButton(); }).observe(viewport);
     viewport.addEventListener('pointerdown',down);
     viewport.addEventListener('pointermove',move);
-    // Hover follows the same expanded hit areas, including under a handle.
-    let hover;
-    function clearHover() {
-      hover?.classList.remove('canvas-point');
-      hover = null;
-    }
-    viewport.addEventListener('pointerleave', clearHover);
-    viewport.addEventListener('pointermove', e => {
-      if (e.pointerType !== 'mouse' || pointers.size) return;
-      const card = e.target.closest('.canvas-card');
-      const next = pick(card, e.clientX, e.clientY)?.tap ? card : null;
-      if (hover === next) return;
-      clearHover();
-      hover = next;
-      hover?.classList.add('canvas-point');
-    });
     viewport.addEventListener('pointerup',e=>end(e,false));
     viewport.addEventListener('pointercancel',e=>end(e,true));
     viewport.addEventListener('lostpointercapture',e=>end(e,true));
     viewport.addEventListener('wheel',e=>{
+      first=null;
       e.preventDefault(); if (busy()) return;
       if (e.ctrlKey || e.metaKey) { const p=point(e); changeScale(view.scale*Math.exp(-e.deltaY*.002),p,p); }
       else { const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1; view.x-=e.deltaX*unit; view.y-=e.deltaY*unit; apply(); }
@@ -863,5 +656,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
     apply(); remember();
   }
-  return {place,clearPreview,preview,scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal};
+  return {scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
 })();
