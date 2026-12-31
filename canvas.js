@@ -71,6 +71,8 @@ const CanvasStage = (() => {
   function busy() { return pointers.size > 0 || !!safari || CardSheet.busy(); }
   function requestRender() {
     if (busy()) { deferred = true; return; }
+    // Keep the active branch stable even if a remote move hides it.
+    if (edit) { edit.syncPending = true; return; }
     // A sync must never tear down an active contenteditable (including IME).
     const panel = SideEditor.active();
     const missing = panel && SideEditor.target() && !dateFromId(SideEditor.target()) && !alive(editableItem(SideEditor.target()));
@@ -266,7 +268,203 @@ const CanvasStage = (() => {
     c.append(t,meta);
   }
 
+  let edit = null;
+  const editor = id => edit && edit.id === id ? edit.t : null;
+  const selected = id => sessions.get(id)?.selected || id;
+
+  function follow(id) {
+    select(id);
+    if (SideEditor.follow(id || root)) render();
+  }
+  function placeDraft(parent, after) {
+    const rows = kids(parent);
+    const i = after ? rows.findIndex(r => r.id === after) : rows.length - 1;
+    draft.parent = parent;
+    draft.order = String(i < 0 ? 1 : num(rows[i].order) + 1);
+    creating.after = after;
+    if (after && parent === root) session.sides.set(draft.id, session.sides.get(after) || 1);
+    else session.sides.delete(draft.id);
+    folds[parent] = true;
+    lsSet('in.mapFolds', folds);
+  }
+  function startEdit(id, add = false, child = false) {
+    if (!CardSheet.wide.matches) return;
+    first = null;
+    SideEditor.finish();
+    const ref = editableItem(id);
+    const previous = session.selected || root;
+    if (add || dateFromId(id) || dateOf(ref)) {
+      beginCard(true);
+      if (child || id === root || dateOf(ref)) placeDraft(id);
+      else placeDraft(ref.parent, id);
+      id = draft.id;
+    }
+    const it = editableItem(id);
+    const card = document.createElement('div');
+    card.className = 'canvas-card writing' + (id === root ? ' centre' : '');
+    card.dataset.id = id;
+    const t = node(it,true,null,true).querySelector('.t');
+    card.append(t);
+    edit = {id, card, t, previous, source:it, map:root, fresh:isDraft(id)};
+    t.oncompositionstart = () => { if (editor(id)) edit.composing = true; };
+    t.oncompositionend = () => {
+      if (!editor(id)) return;
+      edit.composing = false;
+      onText(id,t);
+    };
+    session.selected = id;
+    SideEditor.follow(id);
+    focusId = null;
+    if (view.scale < .5) view.scale = .7;
+    render();
+    focusItem(id,null);
+    resizeEdit();
+  }
+  function finish() {
+    if (!edit) return;
+    const {id,t,previous,fresh,card,syncPending} = edit;
+    t.blur();
+    edit.finishing = true;
+    const current = items.get(id);
+    const replaced = current && current !== edit.source && current.title !== originalText.get(t);
+    const remove = edit.changed && !editorTitle(t).trim() && !kids(id).length &&
+      !replaced && !edit.rescue && !Tasks.inTrash(current);
+    if (remove && !fresh) {
+      clearTimeout(textTimers[id]);
+      delete textTimers[id];
+    } else flushText(id,t);
+    if (cmd) closeCmd();
+    const it = items.get(id);
+    if (fresh) {
+      // Fold formatting and check changes into the original creation snapshot.
+      const at = undoStack.findLastIndex(step=>step.get(id) === null);
+      if (at >= 0 && undoStack.slice(at+1).every(step=>step.size === 1 && step.has(id))) {
+        undoStack.splice(at+1);
+      }
+      finishCard();
+    } else if (alive(it) && remove) {
+      act(() => trashTree(id));
+      toast('ゴミ箱へ移しました','元に戻す',undo);
+    }
+    if (SideEditor.target() === id && alive(it)) {
+      const side = $('#panelTitle .t');
+      if (side) {
+        originalText.set(side,it.title);
+        paint(side,it.title,{styled:false});
+      }
+    }
+    edit = null;
+    card.remove();
+    focusId = null;
+    showTb(false);
+    session.selected = alive(it) ? id : (previous === id ? root : previous);
+    SideEditor.follow(session.selected);
+    if (syncPending) requestAnimationFrame(requestRender);
+    scheduleCards();
+  }
+  function editKey(e) {
+    if (!edit || edit.composing || e.defaultPrevented) return;
+    const {id,t} = edit;
+    if (cmd) { if (e.key === 'Tab') e.preventDefault(); return; }
+    if (!['Enter','Tab','Escape'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (editorTitle(t).trim() || !isDraft(id)) doAction('check');
+      return;
+    }
+    if (e.key === 'Enter' && e.shiftKey) return insertBreak();
+    const empty = !editorTitle(t).trim() && !kids(id).length;
+    if (e.key === 'Tab' && isDraft(id) && empty) {
+      const parent = draft.parent;
+      if (e.shiftKey) {
+        if (parent === root) return;
+        placeDraft(items.get(parent).parent,parent);
+      } else {
+        const prev = creating.after || kids(parent).at(-1)?.id;
+        if (!prev) return;
+        placeDraft(prev);
+      }
+      draw(root);
+      return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) return;
+    finish();
+    if (e.key === 'Escape' || empty || !liveRow(id) || !nodes.has(id)) render();
+    else startEdit(id,true,e.key === 'Tab');
+  }
+  // Only explicit commands (format, picker, undo) may replace the editor text.
+  function refreshEdit() {
+    if (!edit || edit.composing) return;
+    const {id,t} = edit;
+    const it = editableItem(id);
+    if (!alive(it)) return finish();
+    edit.source = it;
+    if (it.title !== editorTitle(t)) {
+      t.textContent = it.title;
+      originalText.set(t,it.title);
+      focusItem(id,focusOff);
+    }
+  }
+  function resizeEdit() {
+    if (!edit) return;
+    const n = nodes.get(edit.id);
+    if (!n) return;
+    const {card,t} = edit;
+    const side = $('#panelTitle .t');
+    if (side && SideEditor.target() === edit.id && !edit.composing) {
+      originalText.set(side,editorTitle(t));
+      paint(side,editorTitle(t),{styled:false});
+    }
+    if (card.offsetWidth !== n.w || card.offsetHeight !== n.h) {
+      anchor = {...n};
+      n.w = card.offsetWidth;
+      n.h = card.offsetHeight;
+      arrange(nodes.get(root),false);
+    }
+    const bottom = $('#memo').getBoundingClientRect().top || Infinity;
+    reveal(card,bottom);
+    const range = getSelection();
+    if (range.isCollapsed && range.rangeCount && t.contains(range.focusNode)) {
+      const rect = range.getRangeAt(0).getClientRects()[0];
+      if (rect && rect.bottom > bottom - 10) {
+        view.y -= rect.bottom - bottom + 10;
+        apply();
+        remember();
+      }
+    }
+  }
+  function input(t) {
+    if (edit?.t !== t) return false;
+    edit.changed = true;
+    if (!edit.frame) edit.frame = requestAnimationFrame(() => {
+      if (edit?.t !== t) return;
+      edit.frame = null;
+      resizeEdit();
+    });
+    return edit.composing;
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!edit || e.target.closest('.canvas-card.writing,#tb,#cmd,#picker,#tagMenu')) return;
+    const cancelled = !editorTitle(edit.t).trim() && !kids(edit.id).length;
+    finish();
+    if (cancelled && SideEditor.active()) render();
+  },true);
+  document.addEventListener('focusin', e => {
+    if (edit && e.target.closest('#sideEditor .t')) finish();
+  });
+  window.addEventListener('pagehide',finish);
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden && edit) flushText(edit.id,edit.t);
+  });
+
   function buildTree(id,index,editedRoot) {
+    if (edit && isDraft(edit.id)) {
+      const rows = [...(index.get(draft.parent) || [])];
+      const at = creating.after ? rows.findIndex(r=>r.id===creating.after)+1 : rows.length;
+      rows.splice(at,0,draft);
+      index.set(draft.parent,rows);
+    }
     folds ||= lsGet('in.mapFolds', {});
     nodes = new Map();
     shown.clear();
@@ -278,7 +476,7 @@ const CanvasStage = (() => {
         shown.set(it.id,it);
       }
       for (const child of children) {
-        if (divider(child.title) || (!child.title.trim() && !index.has(child.id))) continue;
+        if (!editor(child.id) && (divider(child.title) || (!child.title.trim() && !index.has(child.id)))) continue;
         const next = visit(child,depth+1,visible && n.open,n);
         n.count += 1 + next.count;
         if (visible && n.open) n.children.push(next);
@@ -289,7 +487,7 @@ const CanvasStage = (() => {
     for (const n of nodes.values()) {
       n.targets = links(n.it.title).map(l=>l.id);
       const target = n.targets[0];
-      if (!n.parent || !target || target === n.id || !nodes.has(target) || !bareLink(n.it,target,index)) continue;
+      if (editor(n.id) || !n.parent || !target || target === n.id || !nodes.has(target) || !bareLink(n.it,target,index)) continue;
       // Keep a destination if another collapsed link already points to it.
       if (n.destination) continue;
       nodes.get(target).destination = true;
@@ -337,6 +535,7 @@ const CanvasStage = (() => {
       const index=Tasks.indexRows().children;
       let editedRoot;
       for (const id of Object.keys(textTimers)) {
+        if (editor(id)) continue;
         const t=elOf(id), it=editableItem(id);
         if (!it || !t || t.dataset.painted) continue;
         const edit={...it,title:editorTitle(t)};
@@ -365,9 +564,15 @@ const CanvasStage = (() => {
       session=sessions.get(id);
       view=Number.isFinite(saved?.scale) ? {x:saved.x,y:saved.y,scale:saved.scale} : null;
     }
+    if (edit && nodes?.has(edit.id)) anchor = {...nodes.get(edit.id)};
     const centre=buildTree(id,index,editedRoot);
     const fragment=document.createDocumentFragment();
     for (const n of nodes.values()) {
+      if (editor(n.id)) {
+        n.card = edit.card;
+        if (!n.card.isConnected) world.append(n.card);
+        continue;
+      }
       const c=n.card=document.createElement('div');
       c.className='canvas-card'+(n===centre?' centre':'');
       c.dataset.id=n.id;
@@ -382,8 +587,15 @@ const CanvasStage = (() => {
       }
       fragment.append(c);
     }
-    world.replaceChildren(fragment);
+    if (edit) {
+      for (const c of [...world.children]) if (c !== edit.card) c.remove();
+      world.append(fragment);
+    } else world.replaceChildren(fragment);
     for (const n of nodes.values()) { n.w=n.card.offsetWidth; n.h=n.card.offsetHeight; }
+    arrange(centre,entering);
+    if (edit) resizeEdit();
+  }
+  function arrange(centre,entering) {
     // Split afresh on opening a page whose rows changed since the last split.
     const order=centre.children.map(n=>n.id).join();
     if (entering && order!==session.order) session.sides.clear();
@@ -420,7 +632,7 @@ const CanvasStage = (() => {
   }
   function positionButton() {
     const n=nodes.get(session.selected);
-    button.hidden=!n || n.id===mapId;
+    button.hidden=!!edit || !n || n.id===mapId;
     if (button.hidden) return;
     const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
     const sheet=$('#cardSheet');
@@ -456,11 +668,17 @@ const CanvasStage = (() => {
     location.hash=encodeURIComponent(id);
   }
   function keydown(e) {
-    if (!view || !CardSheet.wide.matches || e.defaultPrevented || e.isComposing || e.keyCode===229 ||
+    if (!view || edit || !CardSheet.wide.matches || e.defaultPrevented || e.isComposing ||
+        (e.keyCode===229 && e.code!=='Space') ||
         e.target.closest('input,textarea,select,[contenteditable],#memo,#sideEditor') ||
         Search.isOpen() || StatusMenu.active() || pickerOpen || cmd || e.altKey || e.ctrlKey) return;
     const current=nodes.get(session.selected);
-    if (current && ['Tab','Enter'].includes(e.key)) { e.preventDefault(); return; }
+    const space = e.code==='Space' || e.key===' ' || e.key==='　';
+    if (!e.metaKey && (space || e.key==='Tab' || e.key==='Enter')) {
+      e.preventDefault();
+      if (!e.repeat && !e.shiftKey) startEdit(current?.id || root,!space,e.key==='Tab');
+      return;
+    }
     const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
     if (!direction) return;
     e.preventDefault();
@@ -478,8 +696,8 @@ const CanvasStage = (() => {
       if (forward>0 && distance<best) { best=distance; next=n; }
     }
     if (next) {
-      select(next.id);
-      reveal(next.card,Infinity);
+      follow(next.id);
+      reveal(nodes.get(next.id).card,Infinity);
     }
   }
   function hide() {
@@ -531,7 +749,8 @@ const CanvasStage = (() => {
   }
   let suppressClick=false;
   function down(e) {
-    if (e.button!==0 || button.contains(e.target)) return;
+    if (e.target.closest('.writing') || e.button!==0 || button.contains(e.target)) return;
+    if (SideEditor.active()) SideEditor.finish();
     e.preventDefault();
     const p=point(e);
     viewport.setPointerCapture(e.pointerId);
@@ -599,16 +818,16 @@ const CanvasStage = (() => {
     }
     if (!twice) first={item:d.item,time:e.timeStamp,...d.start};
     if (!n) {
-      select(null);
+      follow(null);
       if (twice) {
         CardSheet.close();
-        beginCard();
+        if (CardSheet.wide.matches) startEdit(root,true,true); else beginCard();
       }
       return;
     }
-    select(n.id);
+    follow(n.id);
     if (!CardSheet.wide.matches) CardSheet.open(root,n.card);
-    else if (twice || (SideEditor.active() && SideEditor.target()!==n.id)) SideEditor.open(root,n.id);
+    else if (twice) startEdit(n.id);
   }
   function bind() {
     layer = svg('svg', {id:'canvasLines','aria-hidden':'true'}, viewport);
@@ -656,5 +875,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
     apply(); remember();
   }
-  return {scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
+  return {refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
 })();

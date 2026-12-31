@@ -155,12 +155,19 @@ function save(it) {
   it.updatedAt = nowIso(); if (!it.createdAt) it.createdAt = it.updatedAt; items.set(it.id, it); dirty.add(it.id); persist(); scheduleSync();
   if (newCard) {
     $('#panelEnter').disabled = false;
-    creating.parent = it.parent;
+    if (creating.inline) {
+      const ref = items.get(creating.after);
+      if (alive(ref) && ref.parent === it.parent) {
+        const rows = kids(it.parent).filter(x=>x!==it);
+        rows.splice(rows.indexOf(ref)+1,0,it);
+        renumber(rows);
+      }
+    } else creating.parent = it.parent;
   }
   if (refreshDayControls) updateViewBar(CanvasStage.mode(root) === 'canvas');
   Pins.changed();
   Tasks.changed();
-  if (SideEditor.active() || creating) CanvasStage.scheduleCards();
+  if (!CanvasStage.editing() && (SideEditor.active() || creating)) CanvasStage.scheduleCards();
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
@@ -255,6 +262,7 @@ function pushPage(state, id) {
   history.pushState({...state, navIndex:newEntry()}, '', '#' + encodeURIComponent(id));
 }
 function finishNavigationEdit() {
+  CanvasStage.finish();
   if (focusId) flushText(focusId);
   for (const id of Object.keys(textTimers)) flushText(id);
   document.activeElement?.blur();
@@ -346,14 +354,13 @@ let focusId = null, focusOff = 0;
 // A canvas title uses the outline draft until the first non-empty input.
 // Keep subsequent keystrokes in the same undo step while this editor is open.
 let creating = null;
-function beginCard() {
+function beginCard(inline = false) {
   draft = blank(newId());
   draft.parent = root;
   draft.order = '1';
   draftFirst = false;
-  creating = {id:draft.id, parent:root};
-  if (CardSheet.wide.matches) SideEditor.open(root, draft.id);
-  else Memo.openCard();
+  creating = {id:draft.id, parent:root, inline};
+  if (!inline) Memo.openCard();
 }
 function writeCard(value) {
   if (!creating) return;
@@ -538,6 +545,8 @@ function render(keepHomeCaret = true) {
   }
   if (!listPage && root && !virtualDay && CanvasStage.mode(root) === 'canvas' && Tasks.inTrash(items.get(root))) replaceRoot('');
   const canvasMode = $('#login').hidden && !listPage && CanvasStage.mode(root) === 'canvas';
+  const inline = CanvasStage.editing();
+  if (inline && (!canvasMode || inline.map !== root || !CardSheet.wide.matches)) CanvasStage.finish();
   if (creating && (!canvasMode || creating.parent !== root)) {
     Memo.closeCard();
     finishCard();
@@ -577,7 +586,7 @@ function render(keepHomeCaret = true) {
   SideEditor.draw();
   if (card) Cards.heading();
   TitleFold.measure();
-  if ((!canvasMode || panel) && focusId && !pickerOpen && document.activeElement !== dayInput) {
+  if (!CanvasStage.editing() && (!canvasMode || panel) && focusId && !pickerOpen && document.activeElement !== dayInput) {
     restoringFocus = true;
     try { focusItem(focusId, focusOff); } finally { restoringFocus = false; }
   }
@@ -596,6 +605,7 @@ function announceHiddenDay(id, date) {
   toast(date + ' は、当日までホームに出ません', '開く', () => { location.hash = encodeURIComponent(id); });
 }
 function renderAfterHomeAction(ids, keepHomeCaret = false) {
+  CanvasStage.refreshEdit();
   let hiddenId, date;
   if (!SideEditor.target()) for (const id of ids) {
     if (id === homeEditId || !elOf(id)) continue;
@@ -661,7 +671,7 @@ function displayMarkers(current, row, box, mk, due, time) {
   time.textContent = elapsed(current);
   time.hidden = !time.textContent;
 }
-function node(it, heading = false, children) {
+function node(it, heading = false, children, inline = false) {
   const wrap = document.createElement('div');
   const row = document.createElement('div'); row.className = 'row'; row.dataset.id = it.id;
   const k = children ? children.has(it.id) : hasKids(it.id), col = isCollapsed(it);
@@ -674,7 +684,7 @@ function node(it, heading = false, children) {
   const mk = document.createElement('span'); mk.className = 'mk';
   const t = document.createElement('div'); t.className = 't'; t.contentEditable = 'true'; t.dataset.id = it.id; paint(t, it.title, {styled:!heading});
   originalText.set(t, it.title);
-  TitleFold.watch(t);
+  if (!inline) TitleFold.watch(t);
   if (isDraft(it.id)) t.dataset.draft = '';
   const due = document.createElement('span'); due.className = 'due';
   const time = document.createElement('span'); time.className = 'el';
@@ -701,10 +711,14 @@ function node(it, heading = false, children) {
   };
   t.addEventListener('input', e => {
     onText(it.id, t);
-    if (!e.isComposing && !heading) {
+    if (!e.isComposing && (!heading || inline)) {
       const {style} = lineFormat(t.textContent);
       if (style) t.dataset.format = style;
       else delete t.dataset.format;
+    }
+    if (inline && !e.isComposing && e.data?.endsWith('[') && t.textContent.slice(0,caret(t)).endsWith('[[')) {
+      openPicker('lnk');
+      return;
     }
     slashCheck();
   });
@@ -727,7 +741,7 @@ function node(it, heading = false, children) {
       const a = document.activeElement;
       if (cmd === menu && a !== elOf(it.id) && !a?.classList.contains('cdate')) closeCmd();
     }, 120);
-    if (pickerOpen || clearingList) return;
+    if (CanvasStage.editor(it.id) === t || pickerOpen || clearingList) return;
     if (homeEditId === it.id) {
       flushText(it.id);
       if (!homePress && !e.relatedTarget?.closest('#tb, #picker')) setTimeout(() => {
@@ -754,7 +768,7 @@ function node(it, heading = false, children) {
   if (!heading && k && !col) { const ch = document.createElement('div'); ch.className = 'ch'; for (const c of children.get(it.id)) ch.appendChild(node(c, false, children)); wrap.appendChild(ch); }
   return wrap;
 }
-function elOf(id) { return document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
+function elOf(id) { return CanvasStage.editor(id) || document.querySelector('.row[data-id="' + CSS.escape(id) + '"] .t'); }
 // Wait for the press to activate its target before removing a row above it.
 let homePress = false;
 document.addEventListener('pointerdown', () => { homePress = !!homeEditId; }, true);
@@ -1079,10 +1093,15 @@ const textTimers = {};
 const originalText = new WeakMap();
 const editorTitle = t => t.textContent.replace(/\u200b/g, '');
 function onText(id, t) { // text edits: no re-render (keeps Japanese input intact)
-  queueReveal();
-  if (creating?.id === id) flushText(id, t);
+  if (CanvasStage.input(t)) {
+    clearTimeout(textTimers[id]);
+    delete textTimers[id];
+    return;
+  }
+  if (!CanvasStage.editor(id)) queueReveal();
+  if (creating?.id === id && !creating.inline) flushText(id, t);
   if (SideEditor.active()) {
-    CanvasStage.scheduleCards();
+    if (!CanvasStage.editor(id)) CanvasStage.scheduleCards();
     if (SideEditor.editingTitle(id)) $('#panelPath').lastElementChild.textContent = linkLabel(editorTitle(t));
   }
   if (homeEditId !== id) finishHomeEdit(homeEditId);
@@ -1090,7 +1109,7 @@ function onText(id, t) { // text edits: no re-render (keeps Japanese input intac
   if (!SideEditor.target() && it && futureHomeDate({ ...it, title: editorTitle(t) })) homeEditId = id;
   clearTimeout(textTimers[id]);
   if (!$('#tasks').hidden) Tasks.changed();
-  if (creating?.id === id) return;
+  if (creating?.id === id && !creating.inline) return;
   textTimers[id] = setTimeout(() => { delete textTimers[id]; act(() => flushText(id, t)); }, 400);
 }
 function flushText(id, t = elOf(id)) {
@@ -1100,8 +1119,25 @@ function flushText(id, t = elOf(id)) {
   if (t.textContent === originalText.get(t)) return;
   const v = editorTitle(t);
   if (v === originalText.get(t)) return;
+  const editing = CanvasStage.editing();
+  if (editing?.t === t && !editing.finishing && !v.trim() && !kids(id).length) return;
+  const conflict = editing?.t === t && editing.source !== it && it.title !== originalText.get(t);
   originalText.set(t, v);
   if (v === it.title) return;
+  if (editing?.t === t && (editing.rescue || conflict || Tasks.inTrash(it))) {
+    // Preserve both versions if sync replaced the edited row before local save.
+    if (v.trim()) {
+      const copy = editing.rescue ||= blank(newId());
+      copy.title = v;
+      copy.parent = alive(items.get(it.parent)) && !Tasks.inTrash(items.get(it.parent)) ? it.parent : '';
+      copy.order ||= String(num(kids(copy.parent).at(-1)?.order) + 1);
+      touch(copy);
+      save(copy);
+      toast('別の端末で変更されたため、入力を別の行に保存しました');
+    }
+    return;
+  }
+  if (editing?.t === t) editing.source = it;
   if (creating?.id === id) { writeCard(v); return; }
   const write = () => { touch(it); it.title = v; save(it); };
   if (pending) write(); else act(write);
@@ -1112,7 +1148,7 @@ function insertAfter(ref, it) { // place it right after ref among ref's siblings
   const sib = siblingsOf(ref); const i = sib.findIndex(x => x.id === ref.id); sib.splice(i + 1, 0, it); it.parent = ref.parent; renumber(sib);
 }
 function onKey(e, id, t) {
-  if (e.isComposing || e.keyCode === 229) return;
+  if (e.isComposing || e.keyCode === 229 || CanvasStage.editing()?.composing) return;
   if (cmd && cmd.id === id) {
     const list = cmdMatches(cmdQuery(t) || '');
     const first = cmdQuery(t) ? -1 : list.findIndex(c => 'color' in c), onColor = first >= 0 && cmd.sel >= first; // the colours are one line in the open menu
@@ -1127,6 +1163,7 @@ function onKey(e, id, t) {
     if (e.key === 'Enter') { e.preventDefault(); if (list[cmd.sel] && !list[cmd.sel].date) runCmd(list[cmd.sel]); return; }
     if (e.key === 'Escape') { e.preventDefault(); closeCmd(); return; }
   }
+  if (CanvasStage.editor(id) === t) return CanvasStage.editKey(e);
   if (SideEditor.editingTitle(id)) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -1194,12 +1231,21 @@ function hasImage(data) {
     Array.from(data?.files || []).some(file => file.type.startsWith('image/')) ||
     /<img[\s/>]/i.test(data?.getData('text/html') || '');
 }
+function insertMapText(t,txt) {
+  const range = getSelection().getRangeAt(0);
+  range.deleteContents();
+  const text = document.createTextNode(txt);
+  range.insertNode(text);
+  getSelection().collapse(text,text.length);
+  t.dispatchEvent(new Event('input',{bubbles:true}));
+}
 function onPaste(e, id, t) {
   e.preventDefault();
   const data = e.clipboardData || window.clipboardData;
   if (hasImage(data)) toast(imageNotice);
   const txt = data?.getData('text/plain') || data?.getData('text');
   if (!txt) return;
+  if (CanvasStage.editor(id) === t) { insertMapText(t,txt); return; }
   if (SideEditor.editingTitle(id) || !txt.includes('\n')) { document.execCommand('insertText', false, txt); return; }
   const lines = txt.replace(/\r/g, '').split('\n').filter(s => s.trim() !== '');
   if (!lines.length) return;
@@ -1224,6 +1270,10 @@ function commandRange(t) {
   return {t, start, end:start + sel.getRangeAt(0).toString().length};
 }
 function doAction(a) {
+  if (CanvasStage.editing() && ['kb','in','out','up','down','del'].includes(a)) {
+    if (a === 'kb') { CanvasStage.finish(); render(); }
+    return;
+  }
   if (a === 'kb') { document.activeElement && document.activeElement.blur(); finishHomeEdit(homeEditId); showTb(false); return; }
   if (a === 'undo') { if (focusId) flushText(focusId); undo(); return; }
   if (a === 'redo') { if (focusId) flushText(focusId); redo(); return; }
@@ -1332,10 +1382,24 @@ function fillPicker() {
 function pickRow(id) {
   const it = editableItem(pickFor); if (!it) { closePicker(false); return; }
   const tok = pickKind === 'lnk' ? '[[' + id + ']]' : '((' + id + '))';
-  act(() => { touch(it); it.title = it.title.slice(0, pickOff) + tok + it.title.slice(pickOff); save(it); });
-  const off = pickOff + tok.length; closePicker(false); focusId = it.id; focusOff = off; render(); queueReveal();
+  const start = CanvasStage.editor(it.id) && it.title.slice(0,pickOff).endsWith('[[') ? pickOff-2 : pickOff;
+  act(() => { touch(it); it.title = it.title.slice(0, start) + tok + it.title.slice(pickOff); save(it); });
+  const off = start + tok.length; closePicker(false); focusId = it.id; focusOff = off; CanvasStage.refreshEdit(); render(); queueReveal();
 }
 $('#pkQ').addEventListener('input', fillPicker);
+$('#pkQ').addEventListener('keydown', e => {
+  if (!CanvasStage.editing() || e.isComposing || e.keyCode === 229) return;
+  const rows = [...document.querySelectorAll('#pkList li:not(.none)')];
+  if (!['ArrowDown','ArrowUp','Escape','Enter','Tab'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === 'Escape') return closePicker(true);
+  const i = rows.findIndex(r=>r.classList.contains('sel'));
+  if (e.key === 'Enter' || e.key === 'Tab') return rows[Math.max(0,i)]?.click();
+  rows[i]?.classList.remove('sel');
+  const row = rows[i<0 ? 0 : (i+rows.length+(e.key==='ArrowDown'?1:-1))%rows.length];
+  row?.classList.add('sel');
+  row?.scrollIntoView({block:'nearest'});
+});
 $('#pkClose').addEventListener('click', () => closePicker(true));
 // ---------- ⌘ menu (slash menu) ----------
 const CMDS = [
@@ -1463,6 +1527,7 @@ function runCmd(c) {
       pending.formatCaret = {id, before:at, after:focusOff};
     });
     focusId = id;
+    CanvasStage.refreshEdit();
     render(false);
     queueReveal();
     return;

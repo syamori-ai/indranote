@@ -167,6 +167,11 @@ const Tags = (() => {
     }
     if (!menu || e.target !== menu.t) return;
     const {choices, selected} = menu;
+    if (CanvasStage.editor(menu.t.dataset.id) === menu.t && ['Enter','Tab'].includes(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return choose(choices[Math.max(0,selected)]);
+    }
     if (e.key === 'Enter' && selected < 0) return close();
     if (!['ArrowDown','ArrowUp','Escape','Enter'].includes(e.key)) {
       if (['ArrowLeft','ArrowRight','Home','End','Tab'].includes(e.key)) close();

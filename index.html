@@ -466,6 +466,10 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 .canvas-card.divider{background:none;box-shadow:none;border-color:transparent;justify-content:center}
 .divider .canvas-meta,.divider .canvas-handle{display:none}
 .divider .canvas-title{width:56px;border-top:1px solid var(--rule);color:transparent;height:0}
+#pkList li.sel{outline:2px solid var(--acc);outline-offset:-2px}
+#rightSide[hidden]{display:none}
+#canvas .writing{cursor:text;max-width:360px}
+#canvas .writing .t{user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;min-width:72px;max-width:330px}
 </style>
 </head>
 <body>
@@ -481,7 +485,7 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
   </section>
 </div>
 <div id="cardHead" hidden><div id="cardPath"></div><div id="cardHeading"></div></div>
-<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button></header>
+<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button><button id="rightSide" hidden aria-label="右サイドバー" aria-controls="sideEditor"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="3" width="18" height="14" rx="2"/><path d="M13 3v14"/></svg></button></header>
 <div class="scroll-frame" id="outlineFrame">
 <div id="viewBar" hidden>
 <div id="crumbs"></div>
@@ -574,15 +578,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=47"></script>
-<script src="pins.js?v=47"></script>
-<script src="sheet.js?v=47"></script>
-<script src="tasks.js?v=47"></script>
-<script src="tags.js?v=47"></script>
-<script src="search.js?v=47"></script>
-<script src="memo.js?v=47"></script>
-<script src="status.js?v=47"></script>
-<script src="cards.js?v=47"></script>
-<script src="app.js?v=47"></script>
+<script src="canvas.js?v=48"></script>
+<script src="pins.js?v=48"></script>
+<script src="sheet.js?v=48"></script>
+<script src="tasks.js?v=48"></script>
+<script src="tags.js?v=48"></script>
+<script src="search.js?v=48"></script>
+<script src="memo.js?v=48"></script>
+<script src="status.js?v=48"></script>
+<script src="cards.js?v=48"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>
