@@ -104,8 +104,13 @@ const CanvasStage = (() => {
   }
   function layoutViewport() {
     if (!viewport || viewport.hidden) return;
-    const bar = document.querySelector('#viewBar');
-    viewport.style.top = (bar.hidden ? document.querySelector('header') : bar).getBoundingClientRect().bottom + 'px';
+    viewport.style.scrollPaddingTop = safeTop() + 'px';
+    if (view && session) positionButton();
+  }
+  function revealAfterResize() {
+    // Only a card being written may move the map: returning to the map or opening
+    // a sidebar must keep the place the user had moved it to.
+    if (view && !viewport.hidden && edit) resizeEdit();
   }
   function liveRow(id) {
     const row = items.get(id);
@@ -261,9 +266,10 @@ const CanvasStage = (() => {
       const name = document.createElement('span');
       name.textContent = label;
       m.append(box, name);
+      m.classList.toggle('review', it.status === '再検討');
       meta.append(m);
     }
-    if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
+    if (it.due && s !== 'done') { const d = document.createElement('span'); d.className = 'canvas-due'; d.classList.toggle('late', it.due < today()); d.textContent = it.due.slice(5).replace('-', '/'); meta.append(d); }
 
     const t = document.createElement('div');
     t.className = 'canvas-title';
@@ -428,7 +434,7 @@ const CanvasStage = (() => {
       n.h = card.offsetHeight;
       arrange(nodes.get(root),false);
     }
-    const bottom = $('#memo').getBoundingClientRect().top || Infinity;
+    const bottom = safeBottom();
     reveal(card,bottom);
     const range = getSelection();
     if (range.isCollapsed && range.rangeCount && t.contains(range.focusNode)) {
@@ -616,8 +622,8 @@ const CanvasStage = (() => {
       h=Math.max(h,Math.abs(n.y)+n.h/2+16);
     }
     if (!view) {
-      const x=viewport.clientWidth/2,y=viewport.clientHeight/2;
-      view={x,y,scale:Math.max(.6,Math.min(1,x/w,y/h))};
+      const x=viewport.clientWidth/2,top=safeTop(), y=Math.max(1,(safeBottom()-top)/2);
+      view={x,y:y+top,scale:Math.max(.6,Math.min(1,x/w,y/h))};
     }
     if (anchor && nodes.has(anchor.id)) {
       const n=nodes.get(anchor.id);
@@ -642,9 +648,9 @@ const CanvasStage = (() => {
     if (button.hidden) return;
     const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
     const sheet=$('#cardSheet');
-    const bottom=viewport.clientHeight-(sheet.hidden ? 0 : sheet.offsetHeight);
+    const top=safeTop(), bottom=Math.min(safeBottom(),sheet.hidden ? Infinity : sheet.getBoundingClientRect().top);
     const half=n.h*view.scale/2;
-    if (x+n.w*view.scale/2<0 || x-n.w*view.scale/2>viewport.clientWidth || y+half<0 || y-half>bottom) {
+    if (x+n.w*view.scale/2<0 || x-n.w*view.scale/2>viewport.clientWidth || y+half<top || y-half>bottom) {
       button.hidden=true;
       return;
     }
@@ -653,12 +659,12 @@ const CanvasStage = (() => {
     button.classList.toggle('small',small);
     if (small) {
       button.style.left=clamp(x-58,4,viewport.clientWidth-120)+'px';
-      button.style.top=(y-half-18>=4 ? y-half-18 : y+half-6)+'px';
+      button.style.top=clamp(y-half-18>=top ? y-half-18 : y+half-6,top,bottom-24)+'px';
       return;
     }
     button.style.left=clamp(x-80,4,viewport.clientWidth-164)+'px';
     const below=y+half+7;
-    button.style.top=clamp(below+48<=bottom ? below : y-half-49,4,bottom-48)+'px';
+    button.style.top=clamp(below+48<=bottom ? below : y-half-49,top,bottom-48)+'px';
   }
   function centreOn(id,up=false) {
     if (!id || id===mapId || !liveRow(id)) return;
@@ -837,10 +843,13 @@ const CanvasStage = (() => {
   }
   function tap(d,e) {
     Tasks.closeMap();
+    const again=first && e.timeStamp-first.time<400 &&
+      Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
+    // The first press may have slid a half-hidden card into view, away from the pointer.
+    if (again && first.slid) d={...d,item:first.item,fold:null,check:null,target:null};
     const n=nodes.get(d.item);
     if (d.item && (!n || !liveRow(d.item) && !dateFromId(d.item))) return;
-    const twice=first && first.item===d.item && e.timeStamp-first.time<400 &&
-      Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
+    const twice=again && first.item===d.item;
     first=null;
     if (d.fold && n) {
       anchor=n;
@@ -870,6 +879,11 @@ const CanvasStage = (() => {
       return;
     }
     follow(n.id);
+    if (CardSheet.wide.matches && nodes.has(n.id)) {
+      const {x,y}=view;
+      reveal(nodes.get(n.id).card, Infinity);
+      if (first) first.slid=view.x!==x || view.y!==y;
+    }
     if (!CardSheet.wide.matches) CardSheet.open(root,n.card);
     else if (twice) startEdit(n.id);
   }
@@ -909,14 +923,16 @@ const CanvasStage = (() => {
     viewport.addEventListener('gesturestart',e=>{ e.preventDefault(); first = null; if (pointers.size) return; safari={scale:view.scale,point:point(e)}; },{passive:false});
     viewport.addEventListener('gesturechange',e=>{ e.preventDefault(); if (!safari) return; const p=point(e); changeScale(safari.scale*e.scale,safari.point,p); safari.point=p; remember(); },{passive:false});
     viewport.addEventListener('gestureend',e=>{ e.preventDefault(); safari=null; remember(); releaseRender(); },{passive:false});
+    new ResizeObserver(revealAfterResize).observe(viewport);
     window.addEventListener('resize',layoutViewport); window.visualViewport?.addEventListener('resize',layoutViewport);
   }
   function reveal(card, bottom) {
     const r = card.getBoundingClientRect(), v = viewport.getBoundingClientRect();
+    const sheetTop = $('#cardSheet').getBoundingClientRect().top || Infinity;
     // For oversized cards keep the beginning readable.
     const shift = (start, end, low, high) => Math.max(low - start, Math.min(0, high - end));
     view.x += shift(r.left, r.right, v.left + 8, v.right - 8);
-    view.y += shift(r.top, r.bottom, v.top + 8, Math.min(v.bottom, bottom) - 8);
+    view.y += shift(r.top, r.bottom, safeTop() + 8, Math.min(v.bottom, safeBottom(), sheetTop, bottom) - 8);
     apply(); remember();
   }
   return {refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};

@@ -38,7 +38,7 @@ const CardSheet = (() => {
   }
   function layout() {
     if (page == null || busy()) return;
-    const top = $('#canvas').getBoundingClientRect().top;
+    const top = safeTop();
     sheet.style.top = '50%';
     // As the sheet reaches the top, leave room for the outline's navigation.
     band.style.minHeight = 'max(0px, calc(100% - ' + (innerHeight - top) + 'px))';
@@ -360,7 +360,7 @@ const SideEditor = (() => {
   const maxWidth = () => innerWidth - $('#canvas').getBoundingClientRect().left - 360;
   function layout() {
     if (!current) return;
-    panel.style.top = $('#canvas').getBoundingClientRect().top + 'px';
+    panel.style.top = safeTop() + 'px';
     divider.setAttribute('aria-valuemax', maxWidth());
     divider.setAttribute('aria-valuenow', panel.offsetWidth);
   }

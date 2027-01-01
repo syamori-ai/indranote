@@ -183,6 +183,12 @@ function restore(snap) { // put items back to a snapshot; returns the snapshot o
     else if (snap.mapSelection && cur) save({...cur, deletedAt:before.deletedAt});
     else save({ ...before });
   }
+  // Undo can remove the new line that owns the caret. Restore its screen
+  // anchor on the surviving line, without adding anything to the ledger.
+  if (snap.lineCaret && snap.get(focusId) === null && document.activeElement === elOf(focusId)) {
+    focusId = snap.lineCaret.id;
+    focusOff = snap.lineCaret.offset;
+  }
   if (snap.formatCaret && snap.formatCaret.id === focusId) {
     const {id, before, after} = snap.formatCaret;
     back.formatCaret = {id, before:after, after:before};
@@ -328,6 +334,27 @@ function alignDayRoot() { // only when the row itself is missing: a second row o
     replaceRoot(match.id);
   }
 }
+// Header and map breadcrumbs share the same screen-space boundary.
+function safeTop() {
+  const header = document.querySelector('header');
+  const crumbs = $('#crumbs');
+  const mapPath = document.body.classList.contains('canvas-mode') && !crumbs.hidden;
+  return Math.max(header.getBoundingClientRect().bottom,
+    $('#dayNav').getBoundingClientRect().bottom,
+    mapPath ? crumbs.getBoundingClientRect().bottom : 0) + 8;
+}
+function safeBottom() {
+  return Math.min(document.body.getBoundingClientRect().bottom,
+    $('#memo').getBoundingClientRect().top || Infinity,
+    $('#tb').getBoundingClientRect().top || Infinity);
+}
+const wideHeader = matchMedia('(min-width:800px) and (pointer:fine)');
+function arrangeDays() {
+  if (wideHeader.matches) $('#dayBack').after($('#dayToday'));
+  else $('#viewSwitch').after($('#dayToday'));
+}
+arrangeDays();
+wideHeader.addEventListener('change', arrangeDays);
 const dayInput = $('#dayInput');
 const dayBack = $('#dayBack'), dayNext = $('#dayNext'), dayToday = $('#dayToday');
 function updateViewBar(canvasMode) {
@@ -338,10 +365,11 @@ function updateViewBar(canvasMode) {
   updateForward();
   $('#viewBar').hidden = signedOut || !root || root === Tasks.page || root === Cards.page;
   const day = dateFromId(root) || dateOf(items.get(root));
+  if (!canvasMode) outlineFrame.style.removeProperty('--safe-top');
   drawPageHeading(canvasMode, day);
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
-  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day;
+  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day || signedOut;
   if (!day) return;
   const dates = new Set([current]);
   for (const it of items.values()) {
@@ -404,6 +432,15 @@ let homeEditId = null;
 const isDraft = id => draft !== null && draft.id === id;
 const editableItem = id => isDraft(id) ? draft : items.get(id);
 const outlineFrame = $('#outlineFrame');
+
+// Keep native scrollIntoView aligned with the same boundary as caret scrolling.
+const headerSize = new ResizeObserver(() => {
+  if (!document.body.classList.contains('canvas-mode')) {
+    outlineFrame.style.setProperty('--safe-top', (safeTop() - document.body.getBoundingClientRect().top) + 'px');
+  }
+});
+headerSize.observe($('header'));
+headerSize.observe($('#dayNav'));
 
 const pageTitle = $('#pageTitle'), barTitle = $('#title');
 const titleObserver = new IntersectionObserver(entries => {
@@ -688,7 +725,9 @@ function displayMarkers(current, row, box, mk, due, time) {
   showColor(row, current);
   box.textContent = s === 'done' ? '✓' : s === 'cancel' ? '×' : '';
   mk.textContent = StatusMenu.label(current);
+  mk.classList.toggle('review', current.status === '再検討');
   due.textContent = (current.due || '').slice(5).replace('-', '/');
+  due.classList.toggle('late', !!current.due && current.due < today());
   due.hidden = !current.due || s === 'done';
   time.textContent = elapsed(current);
   time.hidden = !time.textContent;
@@ -1032,7 +1071,9 @@ function revealCaret() {
   const range = document.createRange();
   range.setStart(sel.focusNode, sel.focusOffset);
   const rect = range.getClientRects()[0] || t.getBoundingClientRect();
-  const {top, bottom} = outlineFrame.getBoundingClientRect();
+  const frame = outlineFrame.getBoundingClientRect();
+  const top = outlineFrame.parentNode === document.body ? Math.max(frame.top, safeTop()) : frame.top;
+  const bottom = Math.min(frame.bottom, safeBottom());
   const margin = Cards.target() ? 12 : 6;
   if (rect.top < top) outlineFrame.scrollTop += rect.top - top - margin;
   else if (rect.bottom > bottom) outlineFrame.scrollTop += rect.bottom - bottom + margin;
@@ -1206,6 +1247,7 @@ function onKey(e, id, t) {
     }
     e.preventDefault(); const off = caret(t);
     act(() => {
+      pending.lineCaret = {id, offset:off};
       flushText(id); const text = it.title; const nw = blank(newId()); touch(nw);
       nw.title = text.slice(Math.max(off, lineFormat(text).prefix.length)); touch(it); it.title = text.slice(0, off); save(it);
       if (off === text.length && hasKids(id) && !isCollapsed(it) && (SideEditor.target() || !futureHomeDate(it))) { nw.parent = id; const ks = kids(id); ks.unshift(nw); renumber(ks); }
@@ -1273,6 +1315,7 @@ function onPaste(e, id, t) {
   if (!lines.length) return;
   act(() => {
     flushText(id); let ref = editableItem(id); const off = caret(t); const head = ref.title.slice(0, off), tail = ref.title.slice(off);
+    pending.lineCaret = {id, offset:off};
     touch(ref); ref.title = head + lines[0]; save(ref);
     for (let i = 1; i < lines.length; i++) { const nw = blank(newId()); touch(nw); nw.title = lines[i]; insertAfter(ref, nw); save(nw); ref = nw; }
     if (tail) { touch(ref); ref.title += tail; save(ref); }

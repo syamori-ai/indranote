@@ -8,28 +8,87 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="INDRANOTE">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191b1f">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111A31">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#EDF3FB">
 <style>
-:root{--raised:var(--bg);--fg:#222;--sub:#888;--line:#e4e4e4;--acc:#2f6fb0;--bg:#fafafa;--tb:48px;--side:0px;
-  --surface:#fff;--toolbar:#f3f3f3;--toolbar-text:#333;
-  --secondary:#777;--muted:#888;--finished:#999;
-  --hint:#aaa;--dot:#bbb;--detail:#666;
-  --swatch:#444;--nav:#555;--border:#ddd;
-  --separator:#eee;--picker-line:#f0f0f0;--check:#a9bdd8;
-  --checked:#c3d1e3;--on-accent:#fff;--toast:#333;
-  --on-toast:#fff;--due:#b05a2f;--tag:#e6f1fa;
-  --link-line:#9cb9d8;--highlight:#eef2f7;--selected-color:#dfe7f0;
-  --yellow:#f9f3dc;--red:#fce9e7;--green:#e8f1ec;
-  --blue:#e5f2fc;--purple:#f3ebf9;--gray:#e5e4e1;
-  --canvas:#f5f5f5;--sheet-grip:#c3c7cc;--sidebar:#f3f4f5;
-  --current:#e3ebf4;--remove:#b03a2e;--hover:#e9ebee;
-  --section:#606970;--task-border:#83a1c6;--task-path:#71777c;
-  --pressed:#edf5ff;--overdue:#b5362a;--task-hover:#edf2f7;
-  --tool:#526475;--input:#f1f4f7;--search-heading:#657381;
-  --selected:#edf4fc;--path:#737c84;--match:#ffedac;
-  --count:#59656e;--card-line:#dadfe4;--card-text:#56636f;
-  --quote:#abb5bf;--rule:#8995a2;--flash:#fff0ad;
+:root{
+  --bg:#EDF3FB;
+  --sky:#C1DCF5;
+  --east:#D3E9F7;
+  --dusk:#D6C9F2;
+  --fg:#1D2940;
+  --sub:#4F5D78;
+  --surface:#FFFFFF;
+  --acc:#3F63BD;
+  --branch:#9DB1D6;
+  --tag:#E2E8FB;
+  --ink:#3A4F9E;
+  --sea:#1F6468;
+  --foam:#D6EEEE;
+  --overdue:#B0213C;
+  --yellow:#FFF3C9;
+  --red:#FFE1E4;
+  --green:#DDF3E6;
+  --blue:#DCEBFE;
+  --purple:#EBE0FC;
+  --gray:#E4E7EE;
+  --start:#3A72C4;
+  --end:#6A59BE;
+  --on-accent:#FFFFFF;
+  --glass:#FFFFFFBD;--pane:linear-gradient(160deg,#FFFFFFA8,#FFFFFF59 55%,#FFFFFF80);--foot:#7888CD47;
+  --rim:#FFFFFFF2;
+  --border:#BCCCE4;
+  --match:#FFE08A;
+  --face:rgba(255,255,255,.9);
+  --primary:linear-gradient(135deg,var(--start),var(--end));
+  --raised:var(--surface);
+  --toolbar:var(--surface);
+  --sidebar:var(--surface);
+  --toolbar-text:var(--fg);
+  --swatch:var(--fg);
+  --nav:var(--fg);
+  --tool:var(--fg);
+  --toast:#253152;
+  --secondary:var(--sub);
+  --muted:var(--sub);
+  --finished:var(--sub);
+  --hint:var(--sub);
+  --detail:var(--sub);
+  --section:var(--sub);
+  --task-path:var(--sub);
+  --search-heading:var(--sub);
+  --path:var(--sub);
+  --count:var(--sub);
+  --card-text:var(--sub);
+  --rule:var(--sub);
+  --due:var(--sub);
+  --line:var(--border);
+  --separator:var(--border);
+  --picker-line:var(--border);
+  --card-line:var(--border);
+  --dot:var(--branch);
+  --link-line:var(--branch);
+  --sheet-grip:var(--branch);
+  --quote:var(--branch);
+  --check:var(--acc);
+  --checked:var(--acc);
+  --task-border:var(--acc);
+  --highlight:var(--tag);
+  --selected-color:var(--tag);
+  --current:var(--tag);
+  --hover:var(--tag);
+  --pressed:var(--tag);
+  --task-hover:var(--tag);
+  --input:var(--tag);
+  --selected:var(--tag);
+  --remove:var(--overdue);
+  --flash:var(--match);
+  --on-toast:#FFFFFF;
+  --cue-now:#175fa2;
+  --cue-done:#087548;
+  --cue-review:#865209;
+  --cue-cancel:#b12236;
+  --tb:48px;--side:0px;
   --header-shadow:#0000000d;--card-shadow:#0000000b;--task-line:#0000000c;
   --floating-shadow:#142d4426;--grid-shadow:#142d4409;--parent-line:#8292a32e;
   --calendar-shade:#15243230;--search-shade:#15243255;--card-shade:#15243266;
@@ -37,37 +96,89 @@
 }
 @media (prefers-color-scheme: dark){
 :root{
-  color-scheme:dark;
+  --bg:#111A31;
+  --sky:#1E416C;
+  --east:#1A3459;
+  --dusk:#3C3069;
+  --fg:#EAF0FC;
+  --sub:#B4C1DC;
+  --surface:#253152;
+  --acc:#A3C3FF;
+  --branch:#6579A8;
+  --tag:#33447A;
+  --ink:#CBDAFF;
+  --sea:#A6E0DD;
+  --foam:#1F4B55;
+  --overdue:#FFA3AE;
+  --yellow:#4D4226;
+  --red:#54303E;
+  --green:#21483F;
+  --blue:#25446B;
+  --purple:#46366B;
+  --gray:#3A4257;
+  --start:#93C5FA;
+  --end:#BBAAFB;
+  --on-accent:#101A35;
+  --glass:#253152CC;--pane:linear-gradient(160deg,#96B4FF3D,#7891D71F 55%,#96AAF52E);--foot:#050A1E59;
+  --rim:#FFFFFF59;
+  --border:#475A84;
+  --match:#63491B;
+  --face:rgba(37,49,82,.9);
+  --primary:linear-gradient(135deg,var(--start),var(--end));
   --raised:var(--surface);
-  --fg:#e9ecf1;--sub:#b9c3ce;--line:#49515d;
-  --acc:#94ceff;--bg:#191b1f;--surface:#282c32;
-  --toolbar:#24282e;--toolbar-text:#e3e8ef;--secondary:#c2cbd6;
-  --muted:#b8c2cd;--finished:#a2adba;--hint:#b3bdcb;
-  --dot:#aab6c4;--detail:#c5ced8;--swatch:#e3e8ef;
-  --nav:#d0d8e2;--border:#555e6b;--separator:#464f59;
-  --picker-line:#464f59;--check:#9cc8f3;--checked:#a1b0c1;
-  --on-accent:#142335;--toast:#485466;--on-toast:#f5f7fa;
-  --due:#ffb88e;--tag:#254562;--link-line:#89b9ea;
-  --highlight:#314660;--selected-color:#395478;--yellow:#504327;
-  --red:#552f36;--green:#214537;--blue:#243f59;
-  --purple:#443457;--gray:#3c4046;--canvas:#17191d;
-  --sheet-grip:#9faabb;--sidebar:#23272d;--current:#304967;
-  --remove:#ffaaa0;--hover:#343b45;--section:#c3cdd7;
-  --task-border:#a1c4e8;--task-path:#b8c2ce;--pressed:#304967;
-  --overdue:#ffaba3;--task-hover:#343c48;--tool:#c9d7e6;
-  --input:#191d23;--search-heading:#c3cdda;--selected:#334e68;
-  --path:#bfc9d4;--match:#745515;--count:#c3cdda;
-  --card-line:#596472;--card-text:#cdd6df;--quote:#abbacc;
-  --rule:#aabbcc;--flash:#514220;--header-shadow:#0004;
+  --toolbar:var(--surface);
+  --sidebar:var(--surface);
+  --toolbar-text:var(--fg);
+  --swatch:var(--fg);
+  --nav:var(--fg);
+  --tool:var(--fg);
+  --toast:#253152;
+  --secondary:var(--sub);
+  --muted:var(--sub);
+  --finished:var(--sub);
+  --hint:var(--sub);
+  --detail:var(--sub);
+  --section:var(--sub);
+  --task-path:var(--sub);
+  --search-heading:var(--sub);
+  --path:var(--sub);
+  --count:var(--sub);
+  --card-text:var(--sub);
+  --rule:var(--sub);
+  --due:var(--sub);
+  --line:var(--border);
+  --separator:var(--border);
+  --picker-line:var(--border);
+  --card-line:var(--border);
+  --dot:var(--branch);
+  --link-line:var(--branch);
+  --sheet-grip:var(--branch);
+  --quote:var(--branch);
+  --check:var(--acc);
+  --checked:var(--acc);
+  --task-border:var(--acc);
+  --highlight:var(--tag);
+  --selected-color:var(--tag);
+  --current:var(--tag);
+  --hover:var(--tag);
+  --pressed:var(--tag);
+  --task-hover:var(--tag);
+  --input:var(--tag);
+  --selected:var(--tag);
+  --remove:var(--overdue);
+  --flash:var(--match);
+  --on-toast:#FFFFFF;
+  color-scheme:dark;
+  --header-shadow:#0004;
   --card-shadow:#0004;--task-line:#ffffff20;--floating-shadow:#0007;
   --grid-shadow:#0003;--parent-line:#b6c8dd55;--calendar-shade:#0006;
   --search-shade:#0008;--card-shade:#0009;--shadow:#0007;
   --deep-shadow:#0009;
 }
-body #btnForward:disabled,body header button:disabled,body #viewBar button:disabled,body #sideList [data-act]:disabled{opacity:1;color:#919eae}
+body #sideList [data-act]:disabled{opacity:1;color:var(--sub)}
 ::placeholder{color:var(--sub);opacity:1}
-#search .hit mark{color:#fff5d5}
-::selection{background:#375f89;color:var(--fg)}
+#search .hit mark{color:var(--fg)}
+::selection{background:var(--tag);color:var(--fg)}
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,"Hiragino Sans",sans-serif;-webkit-text-size-adjust:100%}
@@ -136,7 +247,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #searchResults .tagChoice{background:var(--tag);border-radius:8px;margin:2px 4px;max-width:calc(100% - 8px);overflow-wrap:anywhere}
 .lnk{color:var(--acc);border-bottom:1px solid var(--link-line);cursor:pointer}
 .emb{background:var(--highlight);border-radius:4px;padding:0 3px;cursor:pointer}
-#picker{position:fixed;inset:0;background:rgba(0,0,0,.25);display:none;z-index:30}
+#picker{position:fixed;inset:0;background:var(--calendar-shade);display:none;z-index:30}
 #picker.on{display:block}
 #picker>div{position:absolute;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);max-height:60vh;background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
 #picker .hd{display:flex;align-items:center;padding:8px 10px;gap:8px;border-bottom:1px solid var(--line)}
@@ -146,7 +257,7 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #picker li{padding:8px 12px;border-top:1px solid var(--picker-line)}
 #picker li small{color:var(--sub)}
 #picker li.none{color:var(--sub)}
-#cmd,#tagMenu{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);max-height:45vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.15);display:none;padding:4px 0}
+#cmd,#tagMenu{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);max-height:45vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 4px 18px var(--shadow);display:none;padding:4px 0}
 #cmd.on,#tagMenu.on{display:block}
 #cmd .cg{font-size:11px;color:var(--sub);padding:6px 14px 2px}
 #cmd .ci,#tagMenu .ci{position:relative;padding:9px 14px;font-size:16px}
@@ -179,22 +290,19 @@ main{padding:8px 8px calc(var(--tb) + 40vh)}
 #pageTitle{order:1;flex:0 0 100%;min-width:0;margin:0;font-size:22px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
 #crumbs[hidden]+#pageTitle{order:0;flex:1}
 #title.covered{opacity:0}
-#btnConn{color:#a11924;border-color:#cb434b;background:#fff0f0}
-@media(prefers-color-scheme:dark){
-  #btnConn{color:#ffbaba;border-color:#ee8383;background:#482329}
-}
+#btnConn{color:var(--overdue);border-color:var(--overdue);background:var(--surface)}
 #dayNav{margin-left:auto}
 #viewBar[hidden],#viewBar [hidden],#canvas[hidden]{display:none}
-#viewBar button,#dayCalendar{display:grid;place-items:center;min-width:40px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--sub);font:inherit;font-size:14px}
+#dayNav button,#dayCalendar{display:grid;place-items:center;min-width:40px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--sub);font:inherit;font-size:14px}
 header button[aria-pressed="true"]{color:var(--acc);border-color:var(--acc);background:var(--highlight)}
 header button:disabled,#viewBar button:disabled{opacity:.45}
 #viewSwitch svg{vertical-align:middle}
-#viewSwitch svg,#viewBar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#viewSwitch svg,#dayNav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #dayCalendar{position:relative}
 #dayCalendar:focus-within{outline:2px solid var(--acc);outline-offset:1px}
 #dayInput{position:absolute;inset:0;width:100%;height:100%;min-width:0;opacity:0;font-size:16px;cursor:pointer}
 #dayInput::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
-#canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--canvas);user-select:none;-webkit-user-select:none}
+#canvas{position:fixed;bottom:0;left:var(--side);right:0;overflow:hidden;touch-action:none;overscroll-behavior:none;background:transparent;top:0;user-select:none;-webkit-user-select:none}
 #canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
 #canvasLines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;transform-origin:0 0;pointer-events:none}
 .branch,.wire{fill:none;vector-effect:non-scaling-stroke;stroke:var(--sub);stroke-width:1.6;opacity:.65}
@@ -210,6 +318,7 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 .canvas-title{line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .canvas-meta{display:flex;flex-wrap:wrap;gap:3px 7px;color:var(--sub);font-size:11px;line-height:1.2;padding-right:8px;flex:none}
 .canvas-meta:empty{display:none}
+.canvas-card:not(.centre) .canvas-link{background:var(--surface);border-radius:8px}
 .canvas-link{color:var(--acc);border-bottom:1px solid var(--link-line)}
 #canvas:not(.tiny) :is(.canvas-link,.canvas-box){cursor:pointer}
 .canvas-mark>span+span{overflow:hidden;text-overflow:ellipsis}
@@ -258,11 +367,11 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #btnSide svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 #side{position:fixed;left:0;top:0;bottom:0;width:min(300px,82vw);display:flex;flex-direction:column;background:var(--sidebar);border-right:1px solid var(--line);z-index:26;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .side-dock #side{width:var(--side);z-index:6}
-#sideShade{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:25;touch-action:none}
+#sideShade{position:fixed;inset:0;background:var(--calendar-shade);z-index:25;touch-action:none}
 #side .hd{display:flex;align-items:center;min-height:46px;padding:0 6px 0 14px}
 #side .hd b{flex:1;font-size:13px;color:var(--sub)}
 #side button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-#side #sideEdit{min-width:52px;min-height:40px;font-size:14px;color:var(--acc)}
+#side #sideEdit{min-width:52px;min-height:40px;font-size:14px;color:var(--acc);background:var(--surface)}
 #sideEmpty{margin:4px 14px;font-size:14px;color:var(--sub)}
 #sideList{list-style:none;margin:0;padding:0 6px 24px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #sideList li{position:relative;display:flex;align-items:center;border-radius:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -273,10 +382,9 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #sideList .go[aria-current]{background:var(--current);color:var(--acc)}
 #sideList [data-act]{flex:none;min-width:40px;min-height:44px;padding:0 6px;font-size:15px}
 #sideList [data-act="off"]{font-size:13px;color:var(--remove)}
-#sideList [data-act]:disabled{opacity:.25}
-#sideList .lift{z-index:1;background:var(--surface);box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#sideList [data-act]:disabled{opacity:1;color:var(--sub)}
+#sideList .lift{z-index:1;background:var(--surface);box-shadow:0 4px 16px var(--shadow)}
 #sideList.sorting{cursor:grabbing}
-@media (hover:hover){#sideList .go:hover{background:var(--hover)}}
 /* Tasks share the outline scroll frame but have no editable rows. */
 #side #sideTasks{margin:8px 6px 0;padding:0 10px;min-height:44px;display:flex;align-items:center;justify-content:space-between;border-radius:8px;font-size:16px}
 #side #sideTasks[aria-current],#taskCalendar button[aria-pressed]{background:var(--current);color:var(--acc)}
@@ -292,10 +400,10 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
   background:linear-gradient(to right,var(--cue) max(0px,var(--shift)),var(--bg) 0 calc(100% + min(0px,var(--shift))),var(--cue) 0)}
 .taskLine[data-flick]>button{transform:translateX(var(--shift))}
 .taskLine[data-flick]::after{content:attr(data-label);position:absolute;left:0;top:clamp(0px,calc(var(--cue-y) - 20px),100% - 40px);height:40px;display:grid;place-items:center;width:62px;background:var(--cue);color:var(--on-toast);font-size:14px;font-weight:bold;white-space:nowrap;pointer-events:none}
-.taskLine[data-flick="now"]{--cue:#175fa2}
-.taskLine[data-flick="done"]{--cue:#087548}
-.taskLine[data-flick="review"]{--cue:#865209}
-.taskLine[data-flick="cancel"]{--cue:#b12236}
+.taskLine[data-flick="now"]{--cue:var(--cue-now)}
+.taskLine[data-flick="done"]{--cue:var(--cue-done)}
+.taskLine[data-flick="review"]{--cue:var(--cue-review)}
+.taskLine[data-flick="cancel"]{--cue:var(--cue-cancel)}
 .taskLine:is([data-flick="review"],[data-flick="cancel"])::after{left:auto;right:0}
 .taskIcon{display:grid;place-items:center;width:40px;flex:none}
 .taskIcon span{width:19px;height:19px;border:2px solid var(--task-border);border-radius:5px;line-height:15px}
@@ -339,7 +447,6 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #toast button{min-height:40px}
 #toast{width:max-content;bottom:calc(72px + env(safe-area-inset-bottom))}
 body:has(#tb.on) #toast{bottom:calc(var(--tb) + 72px + env(safe-area-inset-bottom))}
-@media(hover:hover){:is(#tasks,#mapTasks) button:hover,#taskCalendar button:hover{background:var(--task-hover)}}
 
 /* Search shares the sidebar offset and the keyboard-sized body. */
 :is(#searchButton,#cardsButton){position:absolute;z-index:9;left:calc(var(--side) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;background:var(--surface);border:1px solid var(--line);box-shadow:0 2px 10px var(--floating-shadow);color:var(--tool);cursor:pointer}
@@ -406,7 +513,6 @@ body.keyboard-open:has(#memo.writing) #toast{bottom:calc(var(--memo-height,90px)
 #cardGrid p{grid-column:1/-1;text-align:center;color:var(--sub)}
 #cards button{cursor:pointer;touch-action:pan-y}
 #cardGrid button{min-width:0;height:232px;background:var(--c,var(--surface));border:1px solid var(--card-line);border-radius:12px;text-align:left;padding:10px;color:inherit;font-family:inherit;display:flex;flex-direction:column;gap:3px;scroll-margin:102px 0 82px;box-shadow:0 2px 4px var(--grid-shadow)}
-#cardGrid button:hover{border-color:var(--acc)}
 #cardGrid span{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--card-text)}
 #cardGrid .cardMeta{font-size:11px;line-height:15px;min-height:30px;white-space:normal;color:var(--acc)}
 #cardGrid .cardName{font-size:15px;line-height:21px;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:var(--fg)}
@@ -476,6 +582,142 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 #mapCount::after{content:attr(data-count);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--surface);font:bold 13px system-ui}
 #mapCount.late::after{background:var(--overdue)}
 #mapTasks{box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px 6px 10px;box-shadow:0 4px 18px var(--shadow);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+/* v50 — the body holds the only background, outside both scroll layers. */
+body{
+  --head:calc(62px + env(safe-area-inset-top));
+  --clear:calc(var(--head) + 8px);
+  --lift:0 4px 16px var(--floating-shadow);
+  --shine:inset 0 0 0 1px var(--rim),inset 1px 2px 1px var(--rim),inset 0 -2px 2px var(--foot),var(--lift);
+  background:radial-gradient(ellipse 65% 85% at top left,var(--sky),transparent),
+    radial-gradient(ellipse 60% 80% at top right,var(--east),transparent),
+    radial-gradient(ellipse 58% 72% at bottom left,var(--dusk),transparent),
+    radial-gradient(ellipse 58% 72% at bottom right,var(--dusk),transparent),var(--bg)
+}
+header{position:absolute;inset:0 0 auto var(--side);height:var(--head);padding:calc(10px + env(safe-area-inset-top)) 10px 4px;
+  background:none;border:0;box-shadow:none;pointer-events:none;gap:8px}
+header :is(.cluster,#dayNav,#btnConn){pointer-events:auto}
+.cluster,#dayNav{display:flex;align-items:center;flex:none;padding:4px;gap:0;border-radius:999px}
+header :is(.cluster,#dayNav):not(:has(> :not([hidden]))),#dayCalendar[hidden]{display:none}
+header button,header #dayNav button,header #dayCalendar{background:none;border:0;color:var(--fg)}
+#sync{min-width:0;max-width:18%;overflow:hidden;text-overflow:ellipsis}
+#title,#sync:not(:empty){text-shadow:0 0 3px var(--surface),0 0 6px var(--surface)}
+#title:not(.covered),#sync:not(:empty){background:var(--face);border-radius:999px;padding-inline:10px}
+@media(min-width:800px) and (pointer:fine){header #dayToday{padding-inline:16px}header #dayNav{margin-left:0}}
+#title{flex:0 1 auto}
+@media(max-width:799px),(pointer:coarse){
+  header{gap:2px;padding-inline:4px;align-items:flex-start}
+  header :is(#title,#sync){align-self:center}
+  header #dayNav{position:absolute;right:8px;top:var(--head)}
+  body:not(.canvas-mode):has(#dayBack:not([hidden])) #viewBar{min-height:52px;padding-right:150px}
+  header #dayBack{order:-1}
+  header #dayNext{order:1}
+  header #sync{max-width:12%}
+  header #title{padding-inline:2px}
+  header #sync[role=img]{padding:0;width:12px}
+  .cluster{padding:2px}
+}
+body>#outlineFrame{padding-top:var(--clear);scroll-padding-top:var(--safe-top,var(--clear));scroll-padding-bottom:88px}
+body>#outlineFrame>:is(#list,#tasks,#cards){margin-inline:clamp(5px,1.4vw,22px)}
+body>#outlineFrame>:is(#list,#tasks){background:var(--face);border-radius:26px;box-shadow:var(--lift)}
+body>#outlineFrame>#list{min-height:96%;padding-inline:clamp(3px,1vw,16px)}
+#viewBar{background:none;min-height:0;padding:0 14px 6px}
+#pageTitle{color:var(--fg)}
+.canvas-mode #viewBar{position:fixed;top:var(--head);left:var(--side);right:var(--panel,0px);pointer-events:none;z-index:5}
+.canvas-mode #crumbs{flex:0 1 auto;background:var(--surface);border-radius:999px;padding-inline:14px;pointer-events:auto}
+#cardTools{top:var(--clear);border-radius:26px;background:var(--surface)}
+#side,body #sideEditor,#cardWindow,#taskCalendar,#picker>div,#searchBox,#mapTasks,#statusMenu,#tagMenu,#cmd,#toast{border-radius:26px}
+.side-dock #side{inset:12px auto 12px 12px;width:calc(var(--side) - 16px)}
+#cardSheet,#tb{border-radius:26px 26px 0 0}
+#memo{isolation:isolate;background:none;border-color:transparent;box-shadow:none}
+#memo::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;pointer-events:none}
+#memoInput{color:var(--fg)}
+::placeholder{color:var(--sub);opacity:1}
+:is(.cluster,#dayNav,#side,#cardsButton,#searchButton),#memo::before{background:var(--surface);box-shadow:var(--shine);border:0}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  @media not all and (prefers-reduced-transparency:reduce){
+    :is(.cluster,#dayNav,#side,#cardsButton,#searchButton),#memo::before{
+      background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(130%);backdrop-filter:blur(20px) saturate(130%)
+    }
+    .side-dock #side{background:var(--pane)}
+  }
+}
+@media(prefers-reduced-transparency:reduce){body{--face:var(--surface)}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body{--face:var(--surface)}}
+button,#dayCalendar,.tag,.canvas-tag,.mk,.canvas-mark,.ci,.cb,.emb,.resource{border-radius:999px!important}
+#cardGrid button,.canvas-card,.backs .bi{border-radius:20px!important;box-shadow:var(--lift)}
+.canvas-card{background:var(--face);border:1px solid var(--rim);padding:12px 16px}
+.branch{stroke:var(--branch);opacity:1}
+#side #sideTasks,.row:focus-within:not([data-color]){background:var(--tag)}
+.row,.sheet-row,.row[data-color],.sheet-row[data-color]{border-radius:16px}
+.box,.taskIcon span{border-radius:8px}
+.box{background:none;box-shadow:inset 0 0 0 2px var(--acc)}
+.tag,.canvas-tag,.mk,.canvas-mark,body :is(#tasks,#mapTasks) .taskMark{background:var(--tag);color:var(--ink);padding-inline:4px}
+.mk.review,.canvas-mark.review,body :is(#tasks,#mapTasks) .taskMark.review{background:var(--foam);color:var(--sea)}
+/* The tap area is tall; only the words get the pill. */
+body :is(#tasks,#mapTasks) .taskMark{position:relative;isolation:isolate;background:none!important;padding-inline:8px}
+body :is(#tasks,#mapTasks) .taskMark::before{content:"";position:absolute;z-index:-1;inset:50% 0 auto;height:24px;transform:translateY(-50%);border-radius:999px;background:var(--tag)}
+body :is(#tasks,#mapTasks) .taskMark.review::before{background:var(--foam)}
+.mk{padding-inline:8px}
+.late:not(#mapCount){color:var(--overdue)}
+#taskCount{display:grid;place-items:center;min-width:28px;height:28px;padding-inline:5px;border-radius:999px}
+body :is(#dayToday,#mapFocus,#btnLogin,#taskCount,#cardsButton[aria-current],#memoTask[aria-pressed=true],.done .box),
+#mapCount::after,.canvas-card.centre:not([data-color]){background:var(--primary);color:var(--on-accent);border:0}
+.canvas-card.centre:not([data-color]) :is(.canvas-meta,.canvas-link,.canvas-due,.canvas-strike){color:inherit}
+#mapCount.late::after{color:var(--on-accent)}
+@media(pointer:coarse){
+  /* Zero specificity: larger targets and the buttons inside a line keep their own size. */
+  :where(button:not(.fold,.row button,.sheet-row button),.ci){min-height:40px;min-width:40px}
+  #memo button{min-height:40px}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  button:hover,#cardGrid button:hover,.canvas-card:hover{box-shadow:0 5px 18px var(--deep-shadow)}
+}
+#memo:not(.writing){border-radius:999px}
+#memo.writing{border-radius:26px}
+#sync[role=img]{padding:0}
+#title.covered{pointer-events:none}
+#tasks:not([hidden])+#cards[hidden]+#list{margin-top:10px}
+#cardWindow #outlineFrame,#sideEditor #outlineFrame{scroll-padding-block:8px}
+#sideEditor #outlineFrame{scroll-padding-bottom:86px}
+#sideEditor #panelNav{padding-inline:12px}
+body #mapCount.late::after{background:var(--overdue)}
+#cardGrid button:focus-visible,.row[data-color]:focus-within{outline:2px solid var(--acc)}
+[data-color] :is(.due,.canvas-due,.lnk,.web,.canvas-link){background:var(--surface);border-radius:8px}
+@media(pointer:coarse){
+  .row>:is(.tog,.dot,.box,.mk){position:relative}
+  .row>:is(.tog,.dot,.box,.mk)::before{content:"";position:absolute;inset:50% 0 auto;height:40px;transform:translateY(-50%)}
+}
+#dayNav [hidden]{display:none}
+/* Padding belongs to the cards, not the scroller: it would push the sticky tools onto them. */
+body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
+#cards{padding-top:var(--clear)}
+#cardTools button{padding-inline:8px}
+#searchResults button,#statusMenu .remove{border-radius:0!important}
+@media(max-width:680px){#searchBox{border-radius:0}}
+#searchInput{border-radius:999px;padding-inline:16px}
+#searchInput:focus{outline:2px solid var(--acc);outline-offset:0}
+#memo.writing::before{background:var(--surface)!important}
+#cardBackground>#cards{margin-inline:clamp(5px,1.4vw,22px)}
+#crumbs a{color:var(--ink)}
+#crumbs:not([hidden]){background:var(--face);border-radius:999px;padding-inline:12px}
+#cardGrid [data-color] .cardMeta{color:var(--fg)}
+#sync:not(:empty){background:var(--surface)}
+#sideList .go[aria-current],#side #sideTasks[aria-current],#cardTools [aria-pressed=true],#taskCalendar button[aria-pressed],#statusMenu [aria-pressed=true]{color:var(--ink)}
+#memoInput::placeholder{color:var(--sub)}
+#dayNav button:disabled,header button:disabled{opacity:1;color:var(--sub)}
+#dayNav button:disabled svg,header button:disabled svg{opacity:.65}
+#mapCount{max-width:100%}
+.tag,.canvas-tag{-webkit-box-decoration-break:clone;box-decoration-break:clone;padding-inline:6px}
+.row:focus-within:not([data-color]) .tag{background:var(--surface)}
+#sync{margin-left:auto}
+#sync[role=img]{min-width:16px}
+#side #sideTasks{color:var(--ink)}
+#sideEditor .row,#cardWindow .row{scroll-margin-block:6px}
+#cardSheet .sheet-row .tog{min-width:22px}
+@media(max-width:350px){
+  header #sync[role=img]{min-width:12px}
+  header #btnConn{min-width:40px}
+}
 </style>
 </head>
 <body>
@@ -491,19 +733,19 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
   </section>
 </div>
 <div id="cardHead" hidden><div id="cardPath"></div><div id="cardHeading"></div></div>
-<header><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button><button id="rightSide" hidden aria-label="右サイドバー" aria-controls="sideEditor"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="3" width="18" height="14" rx="2"/><path d="M13 3v14"/></svg></button></header>
-<div class="scroll-frame" id="outlineFrame">
-<div id="viewBar" hidden>
-<div id="crumbs"></div>
-<h2 id="pageTitle" hidden></h2>
-<div id="dayNav" aria-label="日付の移動">
+<header><div class="cluster"><button type="button" id="btnSide" aria-label="サイドバー" title="サイドバー" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="btnBack" aria-label="戻る" title="戻る" hidden>←</button><button id="btnForward" aria-label="進む" title="進む" hidden disabled>→</button></div><h1 id="title">INDRANOTE</h1><span id="sync"></span><button id="btnConn" hidden>接続</button><div id="dayNav" aria-label="日付の移動">
 <button type="button" id="dayBack" aria-label="前の日" title="前の日" hidden>‹</button>
 <button type="button" id="dayNext" aria-label="次の日" title="次の日" hidden>›</button>
 <label id="dayCalendar" title="カレンダー" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg>
 <input id="dayInput" type="date" aria-label="カレンダー" min="1900-01-01" max="2199-12-31">
 </label>
-</div>
+</div><div class="cluster" id="actions"><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button><button id="rightSide" hidden aria-label="右サイドバー" aria-controls="sideEditor"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="3" width="18" height="14" rx="2"/><path d="M13 3v14"/></svg></button></div></header>
+<div class="scroll-frame" id="outlineFrame">
+<div id="viewBar" hidden>
+<div id="crumbs"></div>
+<h2 id="pageTitle" hidden></h2>
+
 </div>
 <section id="tasks" aria-label="タスク" hidden></section>
 <section id="cards" hidden aria-label="カード">
@@ -586,15 +828,15 @@ body.card-open :is(#searchButton,#cardsButton,#memo){display:none}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=49"></script>
-<script src="pins.js?v=49"></script>
-<script src="sheet.js?v=49"></script>
-<script src="tasks.js?v=49"></script>
-<script src="tags.js?v=49"></script>
-<script src="search.js?v=49"></script>
-<script src="memo.js?v=49"></script>
-<script src="status.js?v=49"></script>
-<script src="cards.js?v=49"></script>
-<script src="app.js?v=49"></script>
+<script src="canvas.js?v=50"></script>
+<script src="pins.js?v=50"></script>
+<script src="sheet.js?v=50"></script>
+<script src="tasks.js?v=50"></script>
+<script src="tags.js?v=50"></script>
+<script src="search.js?v=50"></script>
+<script src="memo.js?v=50"></script>
+<script src="status.js?v=50"></script>
+<script src="cards.js?v=50"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>
