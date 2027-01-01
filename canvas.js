@@ -869,6 +869,9 @@ const CanvasStage = (() => {
     if (drag!==d || d.ghost || !d.node.card.isConnected) return;
     finishNavigationEdit();
     if (drag!==d || !d.node.card.isConnected) return;
+    // Text finished just now may have become a new row: compare drops with these rows.
+    const index=Tasks.indexRows().children;
+    for (const n of nodes.values()) n.childIds=(index.get(n.id) || []).map(r=>r.id);
     first=null;
     d.branch=new Set([d.node]);
     d.columns=[]; d.groups=new Map();
@@ -945,6 +948,8 @@ const CanvasStage = (() => {
     const step=undoStack.at(-1);
     select(row.id); SideEditor.follow(row.id);
     render();
+    // Inside a closed card the row is out of sight: keep the keyboard on that card.
+    if (!nodes.has(row.id)) follow(parent);
     const card=nodes.get(row.id)?.card;
     if (card) reveal(card,Infinity);
     toast('動かしました','元に戻す',()=>{ if (undoStack.at(-1)===step) undo(); });
@@ -952,14 +957,15 @@ const CanvasStage = (() => {
   function restoreMove(snap,back) {
     const {map,id,side,from}=snap.move, s=sessions.get(map);
     const row=liveRow(id), before=snap.get(id);
-    if (!row || row.parent!==from || !canParent(id,before.parent) ||
-        [...snap].some(([key,r])=>key!==id && liveRow(key)?.parent!==r.parent)) {
+    if (!row || row.parent!==from || !canParent(id,before.parent)) {
       toast('動かせませんでした');
       return;
     }
     back.move={map,id,side:s?.sides.get(id),from:before.parent};
     for (const [key,r] of snap) {
       const cur=items.get(key);
+      // A neighbour deleted or moved elsewhere since then keeps its own place.
+      if (key!==id && liveRow(key)?.parent!==r.parent) continue;
       back.set(key,{...cur});
       if (cur.parent!==r.parent || cur.order!==r.order) save({...cur,parent:r.parent,order:r.order});
     }
