@@ -35,7 +35,7 @@
   --start:#3A72C4;
   --end:#6A59BE;
   --on-accent:#FFFFFF;
-  --glass:#FFFFFFD9;
+  --glass:#FFFFFFBD;--pane:linear-gradient(160deg,#FFFFFFA8,#FFFFFF59 55%,#FFFFFF80);--foot:#7888CD47;
   --rim:#FFFFFFF2;
   --border:#BCCCE4;
   --match:#FFE08A;
@@ -119,7 +119,7 @@
   --start:#93C5FA;
   --end:#BBAAFB;
   --on-accent:#101A35;
-  --glass:#253152E6;
+  --glass:#253152CC;--pane:linear-gradient(160deg,#96B4FF3D,#7891D71F 55%,#96AAF52E);--foot:#050A1E59;
   --rim:#FFFFFF59;
   --border:#475A84;
   --match:#63491B;
@@ -587,7 +587,7 @@ body{
   --head:calc(62px + env(safe-area-inset-top));
   --clear:calc(var(--head) + 8px);
   --lift:0 4px 16px var(--floating-shadow);
-  --shine:inset 1px 2px 1px var(--rim),var(--lift);
+  --shine:inset 0 0 0 1px var(--rim),inset 1px 2px 1px var(--rim),inset 0 -2px 2px var(--foot),var(--lift);
   background:radial-gradient(ellipse 65% 85% at top left,var(--sky),transparent),
     radial-gradient(ellipse 60% 80% at top right,var(--east),transparent),
     radial-gradient(ellipse 58% 72% at bottom left,var(--dusk),transparent),
@@ -601,13 +601,14 @@ header :is(.cluster,#dayNav):not(:has(> :not([hidden]))),#dayCalendar[hidden]{di
 header button,header #dayNav button,header #dayCalendar{background:none;border:0;color:var(--fg)}
 #sync{min-width:0;max-width:18%;overflow:hidden;text-overflow:ellipsis}
 #title,#sync:not(:empty){text-shadow:0 0 3px var(--surface),0 0 6px var(--surface)}
-#title:not(.covered),#sync:not(:empty){background:var(--face);border-radius:999px;padding-inline:6px}
+#title:not(.covered),#sync:not(:empty){background:var(--face);border-radius:999px;padding-inline:10px}
+@media(min-width:800px) and (pointer:fine){header #dayToday{padding-inline:16px}header #dayNav{margin-left:0}}
 #title{flex:0 1 auto}
 @media(max-width:799px),(pointer:coarse){
   header{gap:2px;padding-inline:4px;align-items:flex-start}
   header :is(#title,#sync){align-self:center}
   header #dayNav{position:absolute;right:8px;top:var(--head)}
-  body:has(#dayBack:not([hidden])){--clear:calc(var(--head) + 56px)}
+  body:not(.canvas-mode):has(#dayBack:not([hidden])) #viewBar{min-height:52px;padding-right:150px}
   header #dayBack{order:-1}
   header #dayNext{order:1}
   header #sync{max-width:12%}
@@ -635,8 +636,9 @@ body>#outlineFrame>#list{min-height:96%;padding-inline:clamp(3px,1vw,16px)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   @media not all and (prefers-reduced-transparency:reduce){
     :is(.cluster,#dayNav,#side,#cardsButton,#searchButton),#memo::before{
-      background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)
+      background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(130%);backdrop-filter:blur(20px) saturate(130%)
     }
+    .side-dock #side{background:var(--pane)}
   }
 }
 @media(prefers-reduced-transparency:reduce){body{--face:var(--surface)}}
@@ -651,6 +653,11 @@ button,#dayCalendar,.tag,.canvas-tag,.mk,.canvas-mark,.ci,.cb,.emb,.resource{bor
 .box{background:none;box-shadow:inset 0 0 0 2px var(--acc)}
 .tag,.canvas-tag,.mk,.canvas-mark,body :is(#tasks,#mapTasks) .taskMark{background:var(--tag);color:var(--ink);padding-inline:4px}
 .mk.review,.canvas-mark.review,body :is(#tasks,#mapTasks) .taskMark.review{background:var(--foam);color:var(--sea)}
+/* The tap area is tall; only the words get the pill. */
+body :is(#tasks,#mapTasks) .taskMark{position:relative;isolation:isolate;background:none!important;padding-inline:8px}
+body :is(#tasks,#mapTasks) .taskMark::before{content:"";position:absolute;z-index:-1;inset:50% 0 auto;height:24px;transform:translateY(-50%);border-radius:999px;background:var(--tag)}
+body :is(#tasks,#mapTasks) .taskMark.review::before{background:var(--foam)}
+.mk{padding-inline:8px}
 .late:not(#mapCount){color:var(--overdue)}
 #taskCount{display:grid;place-items:center;min-width:28px;height:28px;padding-inline:5px;border-radius:999px}
 body :is(#dayToday,#mapFocus,#btnLogin,#taskCount,#cardsButton[aria-current],#memoTask[aria-pressed=true],.done .box),
@@ -658,8 +665,9 @@ body :is(#dayToday,#mapFocus,#btnLogin,#taskCount,#cardsButton[aria-current],#me
 .canvas-card.centre:not([data-color]) :is(.canvas-meta,.canvas-link,.canvas-due,.canvas-strike){color:inherit}
 #mapCount.late::after{color:var(--on-accent)}
 @media(pointer:coarse){
-  button:not(.fold),#memo button,.ci{min-height:40px!important;min-width:40px}
-  .row>.t,.sheet-row>.t{min-height:40px}
+  /* Zero specificity: larger targets and the buttons inside a line keep their own size. */
+  :where(button:not(.fold,.row button,.sheet-row button),.ci){min-height:40px;min-width:40px}
+  #memo button{min-height:40px}
 }
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
   button:hover,#cardGrid button:hover,.canvas-card:hover{box-shadow:0 5px 18px var(--deep-shadow)}
@@ -672,17 +680,23 @@ body :is(#dayToday,#mapFocus,#btnLogin,#taskCount,#cardsButton[aria-current],#me
 #cardWindow #outlineFrame,#sideEditor #outlineFrame{scroll-padding-block:8px}
 #sideEditor #outlineFrame{scroll-padding-bottom:86px}
 #sideEditor #panelNav{padding-inline:12px}
-#mapCount.late::after{background:var(--primary);outline:2px solid var(--overdue)}
+body #mapCount.late::after{background:var(--overdue)}
 #cardGrid button:focus-visible,.row[data-color]:focus-within{outline:2px solid var(--acc)}
 [data-color] :is(.due,.canvas-due,.lnk,.web,.canvas-link){background:var(--surface);border-radius:8px}
 @media(pointer:coarse){
-  .row,.sheet-row{min-height:40px}
-  .row>.tog,.row>.dot,.sheet-row>.tog,.sheet-row>.dot{min-height:40px}
-  .row>.box,.row>.mk{position:relative}
-  .row>:is(.box,.mk)::before{content:"";position:absolute;inset:50% 0 auto;height:40px;transform:translateY(-50%)}
+  .row>:is(.tog,.dot,.box,.mk){position:relative}
+  .row>:is(.tog,.dot,.box,.mk)::before{content:"";position:absolute;inset:50% 0 auto;height:40px;transform:translateY(-50%)}
 }
 #dayNav [hidden]{display:none}
-#cardBackground{padding-top:var(--clear)}
+/* Padding belongs to the cards, not the scroller: it would push the sticky tools onto them. */
+body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
+#cards{padding-top:var(--clear)}
+#cardTools button{padding-inline:8px}
+#searchResults button,#statusMenu .remove{border-radius:0!important}
+@media(max-width:680px){#searchBox{border-radius:0}}
+#searchInput{border-radius:999px;padding-inline:16px}
+#searchInput:focus{outline:2px solid var(--acc);outline-offset:0}
+#memo.writing::before{background:var(--surface)!important}
 #cardBackground>#cards{margin-inline:clamp(5px,1.4vw,22px)}
 #crumbs a{color:var(--ink)}
 #crumbs:not([hidden]){background:var(--face);border-radius:999px;padding-inline:12px}
@@ -693,8 +707,9 @@ body :is(#dayToday,#mapFocus,#btnLogin,#taskCount,#cardsButton[aria-current],#me
 #dayNav button:disabled,header button:disabled{opacity:1;color:var(--sub)}
 #dayNav button:disabled svg,header button:disabled svg{opacity:.65}
 #mapCount{max-width:100%}
-.tag,.canvas-tag{display:inline-block;max-width:100%;vertical-align:middle;overflow-wrap:anywhere}
-#sync{margin-right:auto}
+.tag,.canvas-tag{-webkit-box-decoration-break:clone;box-decoration-break:clone;padding-inline:6px}
+.row:focus-within:not([data-color]) .tag{background:var(--surface)}
+#sync{margin-left:auto}
 #sync[role=img]{min-width:16px}
 #side #sideTasks{color:var(--ink)}
 #sideEditor .row,#cardWindow .row{scroll-margin-block:6px}

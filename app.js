@@ -369,7 +369,7 @@ function updateViewBar(canvasMode) {
   drawPageHeading(canvasMode, day);
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
-  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day;
+  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day || signedOut;
   if (!day) return;
   const dates = new Set([current]);
   for (const it of items.values()) {

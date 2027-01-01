@@ -108,10 +108,9 @@ const CanvasStage = (() => {
     if (view && session) positionButton();
   }
   function revealAfterResize() {
-    if (!view || viewport.hidden || !nodes) return;
-    const card = nodes.get(edit?.id || session.selected || mapId)?.card;
-    if (edit) resizeEdit();
-    else if (card) reveal(card, $('#cardSheet').getBoundingClientRect().top || Infinity);
+    // Only a card being written may move the map: returning to the map or opening
+    // a sidebar must keep the place the user had moved it to.
+    if (view && !viewport.hidden && edit) resizeEdit();
   }
   function liveRow(id) {
     const row = items.get(id);
@@ -844,10 +843,13 @@ const CanvasStage = (() => {
   }
   function tap(d,e) {
     Tasks.closeMap();
+    const again=first && e.timeStamp-first.time<400 &&
+      Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
+    // The first press may have slid a half-hidden card into view, away from the pointer.
+    if (again && first.slid) d={...d,item:first.item,fold:null,check:null,target:null};
     const n=nodes.get(d.item);
     if (d.item && (!n || !liveRow(d.item) && !dateFromId(d.item))) return;
-    const twice=first && first.item===d.item && e.timeStamp-first.time<400 &&
-      Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
+    const twice=again && first.item===d.item;
     first=null;
     if (d.fold && n) {
       anchor=n;
@@ -877,7 +879,11 @@ const CanvasStage = (() => {
       return;
     }
     follow(n.id);
-    if (CardSheet.wide.matches && nodes.has(n.id)) reveal(nodes.get(n.id).card, Infinity);
+    if (CardSheet.wide.matches && nodes.has(n.id)) {
+      const {x,y}=view;
+      reveal(nodes.get(n.id).card, Infinity);
+      if (first) first.slid=view.x!==x || view.y!==y;
+    }
     if (!CardSheet.wide.matches) CardSheet.open(root,n.card);
     else if (twice) startEdit(n.id);
   }
