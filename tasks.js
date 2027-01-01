@@ -127,6 +127,7 @@ const Tasks = (() => {
       row.append(title);
     } else if (!event && s !== 'done') {
       const mark = button('taskMark', StatusMenu.label(it), name + ' の状態 ' + StatusMenu.label(it), () => StatusMenu.open(it.id, mark));
+      mark.classList.toggle('review', it.status === '再検討');
       row.append(mark);
     }
     if (!depth) title.append(element('span', '', name), element('small', '', parent));
@@ -223,19 +224,19 @@ const Tasks = (() => {
     const centre = $('#canvas .centre');
     if (!centre) return;
     const card = centre.getBoundingClientRect(), area = $('#canvas').getBoundingClientRect();
-    const bottom = ($('#memo').getBoundingClientRect().top || area.bottom) - 6;
-    badge.style.visibility = card.right < area.left || card.right > area.right || card.top < area.top || card.top > area.bottom ? 'hidden' : '';
-    badge.style.left = card.right - 13 + 'px';
-    badge.style.top = card.top - 27 + 'px';
+    const top = safeTop(), bottom = Math.min(area.bottom, safeBottom()) - 6;
+    badge.style.visibility = card.right < area.left || card.right > area.right || card.top < top || card.top > bottom ? 'hidden' : '';
+    badge.style.left = Math.min(area.right - 42, card.right - 13) + 'px';
+    badge.style.top = Math.max(top, Math.min(bottom-42, card.top-27)) + 'px';
     if (popup.hidden) return;
     const width = Math.min(360,area.width-12);
     popup.style.width = width + 'px';
     popup.style.left = Math.max(area.left+6, Math.min(area.right-width-6,card.left+(card.width-width)/2)) + 'px';
-    const below = bottom-card.bottom-6, above = card.top-area.top-34;
+    const below = bottom-card.bottom-6, above = card.top-top-34;
     const flip = below < 170 && above > below;
-    popup.style.maxHeight = Math.min(innerHeight/2, Math.max(120, flip ? above : below)) + 'px';
+    popup.style.maxHeight = Math.min(bottom-top-4, innerHeight/2, Math.max(120, flip ? above : below)) + 'px';
     const y = flip ? card.top-32-popup.offsetHeight : card.bottom+6;
-    popup.style.top = Math.max(area.top+4, Math.min(bottom-popup.offsetHeight,y)) + 'px';
+    popup.style.top = Math.max(top+4, Math.min(bottom-popup.offsetHeight,y)) + 'px';
   }
   badge.onpointerdown = e => e.preventDefault();
   badge.onclick = () => {
