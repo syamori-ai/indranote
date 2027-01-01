@@ -482,7 +482,7 @@ const CanvasStage = (() => {
     shown.clear();
     function visit(it,depth,visible,parent) {
       const children = index.get(it.id) || [];
-      const n = {id:it.id,it,parent,children:[],count:0,open:depth === 0 || (folds[it.id] ?? depth < 2)};
+      const n = {id:it.id,it,parent,parentId:it.parent,childIds:children.map(c=>c.id),children:[],count:0,open:depth === 0 || (folds[it.id] ?? depth < 2)};
       if (visible) {
         nodes.set(it.id,n);
         shown.set(it.id,it);
@@ -565,6 +565,7 @@ const CanvasStage = (() => {
       viewport = document.querySelector('#canvas'); world = document.querySelector('#canvasWorld'); bind();
     }
     const entering = mapId !== id || viewport.hidden;
+    if (drag) { deferred=false; abortGesture(); }
     mapId = id; viewport.hidden = false; document.body.classList.add('canvas-mode');
     if (entering && !SideEditor.active()) outlineFrame.scrollTop = 0;
     layoutViewport();
@@ -750,6 +751,7 @@ const CanvasStage = (() => {
     }
   }
   function hide() {
+    cleanup(drag);
     first=drag=pinch=safari=null;
     pointers.clear();
     deferred=false;
@@ -797,6 +799,185 @@ const CanvasStage = (() => {
     view.scale = n; apply();
   }
   let suppressClick=false;
+  // The layout stays fixed throughout the gesture. Hit-test in world coordinates.
+  function destination(d,p) {
+    const x=(p.x-view.x)/view.scale, y=(p.y-view.y)/view.scale;
+    const centre=nodes.get(mapId);
+    for (const n of nodes.values()) {
+      if (Math.abs(x-n.x)>n.w/2 || Math.abs(y-n.y)>n.h/2) continue;
+      if (d.branch.has(n)) return;
+      if (!n.parent || Math.abs(y-n.y)<=n.h/4)
+        return {parent:n,side:n.side || (x<0?-1:1)};
+      return slot(n,y>n.y);
+    }
+    function slot(n,after) {
+      const list=d.groups.get(n), i=list.indexOf(n)+(after?1:0);
+      const prev=list[i-1], next=list[i];
+      const line=next ? next.y-next.height/2-14 : prev.y+prev.height/2+14;
+      return {parent:n.parent,side:n.side,prev,next,line,x:n.x-n.side*n.w/2,w:n.w};
+    }
+    for (const list of d.columns) {
+      const first=list[0], last=list.at(-1);
+      if (d.branch.has(first.parent)) continue;
+      const edge=first.x-first.side*first.w/2;
+      if ((x-edge)*first.side<0 || (x-edge)*first.side>list.width) continue;
+      if (y<first.y-first.height/2-42 || y>last.y+last.height/2+42) continue;
+      for (const n of list) if (y<n.y) return slot(n,false);
+      return slot(last,true);
+    }
+    const side=x<0?-1:1, edge=centre.w/2+92;
+    if (!centre.children.some(n=>n.side===side) && Math.abs(y)<42 &&
+        Math.abs(x)>=edge && Math.abs(x)<=edge+d.node.w)
+      return {parent:centre,side,line:0,x:side*edge,w:d.node.w};
+  }
+
+  function preview(d) {
+    const p=d.point, g=d.ghost;
+    const t=inside(p) && destination(d,p);
+    g.style.left=(p.x-view.x)/view.scale-d.offsetX+'px';
+    g.style.top=(p.y-view.y)/view.scale-d.offsetY+'px';
+    const last=d.targetSlot;
+    if (last?.parent===t?.parent && last?.line===t?.line && last?.side===t?.side) return;
+    d.targetSlot=t;
+    d.highlight?.classList.remove('drop-child');
+    d.guide.replaceChildren();
+    if (!t) return;
+    if (t.line==null) {
+      d.highlight=t.parent.card;
+      d.highlight.classList.add('drop-child');
+      return;
+    }
+    const a=t.parent, start=a.x+t.side*a.w/2, mid=(start+t.x)/2;
+    svg('path',{class:'wire',d:'M'+start+' '+a.y+' C'+mid+' '+a.y+' '+mid+' '+t.line+' '+t.x+' '+t.line},d.guide);
+    svg('line',{x1:t.x,x2:t.x+t.side*t.w,y1:t.line,y2:t.line,stroke:'var(--acc)',
+      'stroke-width':3,'vector-effect':'non-scaling-stroke'},d.guide);
+  }
+  function inside(p) {
+    return p.x>=0 && p.x<viewport.clientWidth && p.y>=safeTop() && p.y<safeBottom();
+  }
+  function scrollDrag(d) {
+    d.frame=null;
+    const p=d.point;
+    if (!inside(p)) return;
+    const speed=(a,b)=>clamp((44-a)/5,0,9)-clamp((44-b)/5,0,9);
+    const dx=speed(p.x,viewport.clientWidth-p.x), dy=speed(p.y-safeTop(),safeBottom()-p.y);
+    if (!dx && !dy) return;
+    view.x+=dx; view.y+=dy; apply(); preview(d);
+    d.frame=requestAnimationFrame(()=>scrollDrag(d));
+  }
+  function lift(d) {
+    if (drag!==d || d.ghost || !d.node.card.isConnected) return;
+    finishNavigationEdit();
+    if (drag!==d || !d.node.card.isConnected) return;
+    first=null;
+    d.branch=new Set([d.node]);
+    d.columns=[]; d.groups=new Map();
+    for (const n of nodes.values()) {
+      if (d.branch.has(n.parent)) d.branch.add(n);
+      for (const side of [1,-1]) {
+        const list=n.children.filter(c=>c.side===side);
+        if (!list.length) continue;
+        list.width=Math.max(...list.map(c=>c.w));
+        d.columns.push(list);
+        for (const c of list) d.groups.set(c,list);
+      }
+    }
+    d.offsetX=(d.start.x-view.x)/view.scale-d.node.x+d.node.w/2;
+    d.offsetY=(d.start.y-view.y)/view.scale-d.node.y+d.node.h/2;
+    d.ghost=d.node.card.cloneNode(true);
+    d.ghost.classList.remove('reading');
+    d.ghost.classList.add('ghost');
+    d.ghost.removeAttribute('data-id');
+    viewport.classList.add('moving-card');
+    world.append(d.ghost);
+    d.guide=svg('g',{});
+    for (const n of d.branch) n.card.classList.add('moving');
+    d.point=d.start;
+    preview(d);
+  }
+  function cleanup(d) {
+    clearTimeout(d?.timer);
+    if (!d?.ghost) return;
+    cancelAnimationFrame(d.frame);
+    d.highlight?.classList.remove('drop-child');
+    viewport.classList.remove('moving-card');
+    d.guide.remove(); d.ghost.remove();
+    for (const n of d.branch) n.card.classList.remove('moving');
+  }
+  function abortGesture() {
+    cleanup(drag);
+    first=drag=pinch=null;
+    pointers.clear();
+    releaseRender();
+  }
+
+  // Check the captured tree against live rows, including both sides of the gap.
+  function drop(d,t) {
+    const fail=()=>toast('動かせませんでした');
+    const row=liveRow(d.item), parent=t.parent.id;
+    if (!row || dateOf(row) || row.parent!==d.node.parent.id || !canParent(row.id,parent)) return fail();
+    for (const n of [t.parent,t.prev,t.next]) {
+      if (n && (!liveRow(n.id) || liveRow(n.id).parent!==n.parentId)) return fail();
+    }
+    const rows=kids(parent);
+    if (rows.length!==t.parent.childIds.length || rows.some((r,i)=>r.id!==t.parent.childIds[i])) return fail();
+    // The visible gap already contains this card. Hidden siblings must stay put.
+    if (t.prev===d.node || t.next===d.node) return;
+    const dest=rows.filter(r=>r!==row);
+    const at=t.next ? dest.findIndex(r=>r.id===t.next.id) :
+      t.prev ? dest.findIndex(r=>r.id===t.prev.id)+1 : dest.length;
+    dest.splice(at,0,row);
+    const changed=dest.some((r,i)=>r!==rows[i]);
+    const sideChange=t.line!=null && parent===mapId && row.parent===parent && d.node.side!==t.side;
+    if (!changed && !sideChange) return;
+    act(()=>{
+      touch(row);
+      pending.move={id:row.id,map:mapId,side:session.sides.get(row.id),from:parent};
+      if (changed) {
+        const old=row.parent;
+        row.parent=parent;
+        renumber(dest);
+        // renumber only saves rows whose numeric order changed.
+        if (old!==parent && pending.get(row.id).order===row.order) save(row);
+      }
+      if (parent===mapId) session.sides.set(row.id,t.side);
+    });
+    const step=undoStack.at(-1);
+    select(row.id); SideEditor.follow(row.id);
+    render();
+    const card=nodes.get(row.id)?.card;
+    if (card) reveal(card,Infinity);
+    toast('動かしました','元に戻す',()=>{ if (undoStack.at(-1)===step) undo(); });
+  }
+  function restoreMove(snap,back) {
+    const {map,id,side,from}=snap.move, s=sessions.get(map);
+    const row=liveRow(id), before=snap.get(id);
+    if (!row || row.parent!==from || !canParent(id,before.parent) ||
+        [...snap].some(([key,r])=>key!==id && liveRow(key)?.parent!==r.parent)) {
+      toast('動かせませんでした');
+      return;
+    }
+    back.move={map,id,side:s?.sides.get(id),from:before.parent};
+    for (const [key,r] of snap) {
+      const cur=items.get(key);
+      back.set(key,{...cur});
+      if (cur.parent!==r.parent || cur.order!==r.order) save({...cur,parent:r.parent,order:r.order});
+    }
+    if (s) {
+      if (side) s.sides.set(id,side); else s.sides.delete(id);
+      s.selected=id;
+      if (view && mapId===map) SideEditor.follow(id);
+    }
+  }
+  function canParent(id,parent) {
+    const seen=new Set([id]);
+    for (let r=items.get(parent); r; r=items.get(r.parent)) {
+      if (!alive(r) || seen.has(r.id)) return false;
+      seen.add(r.id);
+    }
+    return items.has(parent);
+  }
+
   function down(e) {
     if (e.target.closest('.writing') || e.button!==0 || button.contains(e.target)) return;
     if (SideEditor.active()) SideEditor.finish();
@@ -805,6 +986,7 @@ const CanvasStage = (() => {
     viewport.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,p);
     if (pointers.size>1) {
+      cleanup(drag);
       first=drag=null;
       pinch=midpoint();
       return;
@@ -816,6 +998,13 @@ const CanvasStage = (() => {
       Math.abs(e.clientX-box.left-box.width/2)<=15 && Math.abs(e.clientY-box.top-box.height/2)<=15;
     drag={id:e.pointerId,start:p,x:view.x,y:view.y,item:card?.dataset.id,
       fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
+    const n=nodes.get(drag.item);
+    if (n?.parent && !drag.fold && !check && !link && !e.target.closest('button,a') &&
+        !viewport.classList.contains('tiny') && !dateOf(n.it) && liveRow(n.id) && !isDraft(n.id)) {
+      drag.node=n;
+      drag.touch=e.pointerType!=='mouse';
+      if (drag.touch) drag.timer=setTimeout(lift,400,drag);
+    }
   }
   function move(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -825,7 +1014,17 @@ const CanvasStage = (() => {
     }
     if (!drag || drag.id !== e.pointerId || pinch) return;
     const dx = p.x-drag.start.x, dy = p.y-drag.start.y;
-    if (!drag.moved && Math.hypot(dx,dy) < 8) return;
+    if (!drag.moved && Math.hypot(dx,dy) < (drag.ghost ? 1 : 8)) return;
+    clearTimeout(drag.timer);
+    if (drag.node && !drag.touch && !drag.moved) lift(drag);
+    if (drag?.ghost) {
+      drag.moved=true;
+      drag.point=p;
+      preview(drag);
+      if (!drag.frame) drag.frame=requestAnimationFrame(scrollDrag.bind(null,drag));
+      return;
+    }
+    if (!drag) return;
     first=null;
     drag.moved=true;
     view.x=drag.x+dx;
@@ -837,7 +1036,13 @@ const CanvasStage = (() => {
     suppressClick=true;
     const d=drag;
     if (!pointers.size) pinch=drag=null;
-    if (!cancelled && d && !d.moved && d.id===e.pointerId) tap(d,e);
+    cleanup(d);
+    if (d?.ghost) {
+      const p=point(e);
+      const target=!cancelled && d.moved && inside(p) && destination(d,p);
+      if (target) drop(d,target);
+      remember();
+    } else if (!cancelled && d && !d.moved && d.id===e.pointerId) tap(d,e);
     else remember();
     releaseRender();
   }
@@ -908,6 +1113,13 @@ const CanvasStage = (() => {
     viewport.append(button);
     document.addEventListener('keydown',keydown);
     new ResizeObserver(()=>{ if (view) positionButton(); }).observe(viewport);
+    window.addEventListener('keydown',e=>{
+      if (!drag?.node) return;
+      if (e.key==='Escape') { e.preventDefault(); e.stopImmediatePropagation(); abortGesture(); }
+      else if (drag.ghost) { e.preventDefault(); e.stopImmediatePropagation(); }
+    },true);
+    for (const event of ['pagehide','blur','hashchange']) window.addEventListener(event,abortGesture);
+    document.addEventListener('visibilitychange',()=>{ if (document.hidden) abortGesture(); });
     viewport.addEventListener('pointerdown',down);
     viewport.addEventListener('pointermove',move);
     viewport.addEventListener('pointerup',e=>end(e,false));
@@ -935,5 +1147,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, safeTop() + 8, Math.min(v.bottom, safeBottom(), sheetTop, bottom) - 8);
     apply(); remember();
   }
-  return {refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
+  return {restoreMove,refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
 })();
