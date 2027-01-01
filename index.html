@@ -328,6 +328,11 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 .canvas-card[data-color]{background:var(--c)}.canvas-card[data-color] .canvas-strike{color:var(--secondary)}
 /* Card reader */
 .canvas-card.reading{outline:3px solid var(--acc);outline-offset:1px}
+#canvas.moving-card #mapFocus{display:none}
+#canvas.moving-card .reading:not(.drop-child){outline:none}
+.canvas-card.moving{opacity:.32}
+.canvas-card.ghost{opacity:.68;pointer-events:none;z-index:3;box-shadow:0 10px 24px var(--shadow);transform:translateY(-6px) scale(1.04)}
+.canvas-card.drop-child{outline:3px solid var(--acc);box-shadow:0 0 15px var(--acc)}
 #cardSheet{position:fixed;inset:50% 0 0;z-index:10;display:flex;flex-direction:column;background:var(--raised);border-radius:16px 16px 0 0;box-shadow:0 -3px 18px var(--shadow);overflow:hidden}
 #cardSheet[hidden],#sheetClose{display:none}
 #sheetBand{position:relative;display:flex;align-items:center;padding:15px 6px 5px 16px;border-bottom:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
@@ -828,15 +833,15 @@ body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=50"></script>
-<script src="pins.js?v=50"></script>
-<script src="sheet.js?v=50"></script>
-<script src="tasks.js?v=50"></script>
-<script src="tags.js?v=50"></script>
-<script src="search.js?v=50"></script>
-<script src="memo.js?v=50"></script>
-<script src="status.js?v=50"></script>
-<script src="cards.js?v=50"></script>
-<script src="app.js?v=50"></script>
+<script src="canvas.js?v=51"></script>
+<script src="pins.js?v=51"></script>
+<script src="sheet.js?v=51"></script>
+<script src="tasks.js?v=51"></script>
+<script src="tags.js?v=51"></script>
+<script src="search.js?v=51"></script>
+<script src="memo.js?v=51"></script>
+<script src="status.js?v=51"></script>
+<script src="cards.js?v=51"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>
