@@ -176,6 +176,10 @@ function changedCaret(before, after) {
 }
 function restore(snap) { // put items back to a snapshot; returns the snapshot of how they were just before
   const back = new Map();
+  if (snap.wire) {
+    CanvasStage.restoreLine(snap,back);
+    return back;
+  }
   if (snap.move) {
     CanvasStage.restoreMove(snap,back);
     return back;

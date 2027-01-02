@@ -89,6 +89,7 @@ const CanvasStage = (() => {
   }
   function releaseRender() { if (!busy() && deferred) { deferred = false; requestRender(); } }
   function apply() {
+    clearWire();
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     layer.style.transform = world.style.transform;
 
@@ -201,53 +202,80 @@ const CanvasStage = (() => {
     return row.title.trim() === '[[' + target + ']]' && !children.has(row.id) &&
       Object.entries(row).every(([key,value]) => basicFields.has(key) || value == null || value === '');
   }
-  function changeLine(a, b, removing) {
-    if (a === b || mapId !== root || hashRoot() !== root) return;
+  // Record only the fields this gesture owns. A concurrent edit must never be
+  // hidden by undoing an insertion, or overwritten by undoing a title change.
+  function changeLine(a,b,removing) {
+    if (a===b || mapId!==root || hashRoot()!==root) return;
     SideEditor.finish();
-    // A pull can replace either row during pointer capture.
-    const from = items.get(a), to = items.get(b);
-    if (![from,to].every(it => alive(it) && it.parent === mapId && !divider(it.title) && shown.has(it.id))) return;
-    const {children} = Tasks.indexRows();
-    const sources = card => [card, ...(children.get(card.id) || [])];
+    const from=liveRow(a), to=liveRow(b);
+    if (![from,to].every(it=>it && nodes.has(it.id) && !divider(it.title) && !isDraft(it.id))) {
+      toast('つなげませんでした');
+      return;
+    }
+    const {children}=Tasks.indexRows();
+    const changes=[];
     if (removing) {
-      // Resolve both labels before rewriting either end.
-      const changes = [];
       for (const [card,other] of [[from,to],[to,from]]) {
-        const label = linkLabel(other.title);
-        for (const row of sources(card)) {
-          const parts = links(row.title);
-          if (!parts.some(p => p.id === other.id)) continue;
-          if (row !== card && bareLink(row, other.id, children)) {
-            changes.push([row, {deletedAt:nowIso()}]);
-          } else {
-            const title = rewrite(row.title, parts, id => id === other.id, label);
-            changes.push([row, {title:title.trim() ? title : label}]);
-          }
+        const parts=links(card.title);
+        if (parts.some(p=>p.id===other.id)) {
+          const label=linkLabel(other.title);
+          const title=rewrite(card.title,parts,id=>id===other.id,label);
+          changes.push([card,'title',title.trim()?title:label]);
+        }
+        for (const id of nodes.get(card.id).lineRows || []) {
+          const row=liveRow(id);
+          if (row?.parent===card.id && bareLink(row,other.id,children))
+            changes.push([row,'deletedAt',nowIso()]);
         }
       }
       if (!changes.length) return;
-      act(() => {
-        for (const [row,patch] of changes) {
-          touch(row);
-          Object.assign(row, patch);
-          save(row);
-        }
-      });
     } else {
-      if (sources(from).some(row => links(row.title).some(p => p.id === b))) {
+      const rows=children.get(a) || [];
+      if (links(from.title).some(p=>p.id===b) || rows.some(r=>bareLink(r,b,children))) {
         toast('もうつながっています');
         return;
       }
-      const last = children.get(a)?.at(-1);
-      const row = blank(newId());
-      row.parent = a;
-      row.order = String(last ? num(last.order) + 1 : 1);
-      row.title = '[[' + b + ']]';
-      act(() => { touch(row); save(row); });
+      const row=blank(newId());
+      row.parent=a;
+      row.order=String(rows.length ? num(rows.at(-1).order)+1 : 1);
+      row.title='[['+b+']]';
+      changes.push([row,'deletedAt','']);
+      anchor=nodes.get(a);
+      select(a);
     }
+    act(()=>{
+      pending.wire=new Map();
+      for (const [row,key,value] of changes) {
+        touch(row);
+        row[key]=value;
+        save(row);
+        pending.wire.set(row.id,{key,value,title:row.title,parent:row.parent});
+      }
+    });
+    const step=undoStack.at(-1);
     render();
-    toast(removing ? '線を消しました' : 'つなぎました', '元に戻す', undo);
+    toast(removing?'線を消しました':'つなぎました','元に戻す',()=>{
+      if (undoStack.at(-1)===step) undo();
+    });
   }
+
+  function restoreLine(snap,back) {
+    const {children}=Tasks.indexRows();
+    back.wire=new Map();
+    for (const [id,before] of snap) {
+      const row=items.get(id), expected=snap.wire.get(id);
+      const {key}=expected;
+      if (!row || row[key]!==expected.value) continue;
+      const value=before ? before[key] : nowIso();
+      if (key==='deletedAt' && value && (row.parent!==expected.parent ||
+          row.title!==expected.title || !bareLink(row,links(row.title)[0]?.id,children))) continue;
+      back.set(id,{...row});
+      back.wire.set(id,{...expected,value});
+      save({...row,[key]:value});
+    }
+    if (back.size!==snap.size) toast('ほかの変更がある行はそのまま残しました');
+  }
+
   function svg(name, attrs, parent = layer) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', name);
     for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
@@ -496,14 +524,26 @@ const CanvasStage = (() => {
       return n;
     }
     const centre = visit(editedRoot || liveRow(id) || {...blank(id),title:dateFromId(id)},0,true,null);
+    // A closed branch contributes only its immediate, data-free link rows.
+    for (const n of nodes.values()) {
+      if (n.open) continue;
+      for (const row of index.get(n.id) || []) {
+        const target=links(row.title)[0]?.id;
+        if (!target || target===n.id || !nodes.has(target) || !bareLink(row,target,index)) continue;
+        nodes.get(target).destination=true;
+        (n.extra ||= []).push(target);
+        (n.lineRows ||= []).push(row.id);
+      }
+    }
     for (const n of nodes.values()) {
       n.targets = links(n.it.title).map(l=>l.id);
       const target = n.targets[0];
-      if (editor(n.id) || !n.parent || !target || target === n.id || !nodes.has(target) || !bareLink(n.it,target,index)) continue;
+      if (editor(n.id) || !n.parent || !target || target === n.id || target === n.parent.id || !nodes.has(target) || !bareLink(n.it,target,index)) continue;
       // Keep a destination if another collapsed link already points to it.
       if (n.destination) continue;
       nodes.get(target).destination = true;
       (n.parent.extra ||= []).push(target);
+      (n.parent.lineRows ||= []).push(n.id);
       nodes.delete(n.id);
       shown.delete(n.id);
     }
@@ -511,7 +551,43 @@ const CanvasStage = (() => {
     return centre;
   }
 
+  let handle, erase, selectedWire;
+  function clearWire() {
+    if (!selectedWire) return;
+    selectedWire.path.classList.remove('chosen');
+    selectedWire=null;
+    erase.hidden=true;
+  }
+  function chooseWire(d) {
+    first=null;
+    selectedWire={...d.wire,session};
+    selectedWire.path.classList.add('chosen');
+    erase.style.left=clamp(d.start.x-52,4,viewport.clientWidth-112)+'px';
+    erase.style.top=clamp(d.start.y-52,safeTop(),safeBottom()-46)+'px';
+    erase.hidden=false;
+  }
+  function lineTarget(d,p) {
+    if (!inside(p)) return;
+    const rect=viewport.getBoundingClientRect();
+    const id=document.elementFromPoint(rect.left+p.x,rect.top+p.y)?.closest('.canvas-card')?.dataset.id;
+    if (id && id!==d.item && nodes.has(id) && !isDraft(id)) return id;
+  }
+  function previewLine(d) {
+    const n=nodes.get(d.item), p=d.point;
+    d.line ||= svg('path',{class:'wire'});
+    d.line.setAttribute('d','M'+n.x+' '+(n.y+n.h/2)+' L'+
+      (p.x-view.x)/view.scale+' '+(p.y-view.y)/view.scale);
+    const card=nodes.get(lineTarget(d,p))?.card;
+    if (card===d.highlight) return;
+    d.highlight?.classList.remove('line-target');
+    d.highlight=card;
+    card?.classList.add('line-target');
+  }
+
   function drawLines() {
+    // A sync may invalidate the selected wire. Never redirect Delete to a card.
+    if (selectedWire && selectedWire.session===session) session.selected=null;
+    clearWire();
     layer.replaceChildren(marker);
     const edges = new Set();
     for (const n of nodes.values()) {
@@ -534,6 +610,8 @@ const CanvasStage = (() => {
         }
         const path=svg('path',{class:'wire',d:'M'+endPoint(n)+' Q'+cx+' '+cy+' '+endPoint(other),
           'marker-end':'url(#lineArrow)'});
+        const hit=svg('path',{class:'wire-hit',d:path.getAttribute('d')});
+        hit.wire={a:n.id,b:id,path};
         if (other.targets.includes(n.id) || other.extra?.includes(n.id)) path.setAttribute('marker-start','url(#lineArrow)');
       }
     }
@@ -590,7 +668,7 @@ const CanvasStage = (() => {
       c.className='canvas-card'+(n===centre?' centre':'');
       c.dataset.id=n.id;
       fillCard(c,n.it);
-      if (n!==centre && n.count) {
+      if (n!==centre && n.count && n.lineRows?.length!==n.childIds.length) {
         const b=document.createElement('button');
         b.className='fold';
         b.setAttribute('aria-expanded',String(n.open));
@@ -645,6 +723,11 @@ const CanvasStage = (() => {
   }
   function positionButton() {
     const n=nodes.get(session.selected);
+    handle.hidden=!!edit || !n || isDraft(n.id) || (!liveRow(n.id) && !dateFromId(n.id));
+    if (!handle.hidden) {
+      handle.style.left=view.x+n.x*view.scale+'px';
+      handle.style.top=view.y+(n.y+n.h/2)*view.scale+'px';
+    }
     button.hidden=!!edit || !n || n.id===mapId;
     if (button.hidden) return;
     const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
@@ -660,11 +743,11 @@ const CanvasStage = (() => {
     button.classList.toggle('small',small);
     if (small) {
       button.style.left=clamp(x-58,4,viewport.clientWidth-120)+'px';
-      button.style.top=clamp(y-half-18>=top ? y-half-18 : y+half-6,top,bottom-24)+'px';
+      button.style.top=clamp(y-half-18>=top ? y-half-18 : y+half+23,top,bottom-24)+'px';
       return;
     }
     button.style.left=clamp(x-80,4,viewport.clientWidth-164)+'px';
-    const below=y+half+7;
+    const below=y+half+23;
     button.style.top=clamp(below+48<=bottom ? below : y-half-49,top,bottom-48)+'px';
   }
   function centreOn(id,up=false) {
@@ -751,6 +834,7 @@ const CanvasStage = (() => {
     }
   }
   function hide() {
+    clearWire();
     cleanup(drag);
     first=drag=pinch=safari=null;
     pointers.clear();
@@ -832,6 +916,7 @@ const CanvasStage = (() => {
   }
 
   function preview(d) {
+    if (d.drawing) return previewLine(d);
     const p=d.point, g=d.ghost;
     const t=inside(p) && destination(d,p);
     g.style.left=(p.x-view.x)/view.scale-d.offsetX+'px';
@@ -900,6 +985,13 @@ const CanvasStage = (() => {
   }
   function cleanup(d) {
     clearTimeout(d?.timer);
+    if (d?.drawing) {
+      cancelAnimationFrame(d.frame);
+      d.line?.remove();
+      d.highlight?.classList.remove('line-target');
+      viewport.classList.remove('drawing');
+      return;
+    }
     if (!d?.ghost) return;
     cancelAnimationFrame(d.frame);
     d.highlight?.classList.remove('drop-child');
@@ -985,6 +1077,7 @@ const CanvasStage = (() => {
   }
 
   function down(e) {
+    if (erase.contains(e.target)) return;
     if (e.target.closest('.writing') || e.button!==0 || button.contains(e.target)) return;
     if (SideEditor.active()) SideEditor.finish();
     e.preventDefault();
@@ -1004,6 +1097,13 @@ const CanvasStage = (() => {
       Math.abs(e.clientX-box.left-box.width/2)<=15 && Math.abs(e.clientY-box.top-box.height/2)<=15;
     drag={id:e.pointerId,start:p,x:view.x,y:view.y,item:card?.dataset.id,
       fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
+    if (handle.contains(e.target)) {
+      first=null;
+      drag.item=session.selected;
+      drag.drawing=true;
+      return;
+    }
+    drag.wire=e.target.wire;
     const n=nodes.get(drag.item);
     if (n?.parent && !drag.fold && !check && !link && !e.target.closest('button,a') &&
         !viewport.classList.contains('tiny') && !dateOf(n.it) && liveRow(n.id) && !isDraft(n.id)) {
@@ -1023,7 +1123,8 @@ const CanvasStage = (() => {
     if (!drag.moved && Math.hypot(dx,dy) < (drag.ghost ? 1 : 8)) return;
     clearTimeout(drag.timer);
     if (drag.node && !drag.touch && !drag.moved) lift(drag);
-    if (drag?.ghost) {
+    if (drag?.drawing) viewport.classList.add('drawing');
+    if (drag?.drawing || drag?.ghost) {
       drag.moved=true;
       drag.point=p;
       preview(drag);
@@ -1042,8 +1143,12 @@ const CanvasStage = (() => {
     suppressClick=true;
     const d=drag;
     if (!pointers.size) pinch=drag=null;
+    const target=d?.drawing && !cancelled && d.moved && lineTarget(d,point(e));
     cleanup(d);
-    if (d?.ghost) {
+    if (d?.drawing) {
+      if (target) changeLine(d.item,target,false);
+      remember();
+    } else if (d?.ghost) {
       const p=point(e);
       const target=!cancelled && d.moved && inside(p) && destination(d,p);
       if (target) drop(d,target);
@@ -1053,6 +1158,7 @@ const CanvasStage = (() => {
     releaseRender();
   }
   function tap(d,e) {
+    if (d.wire) return chooseWire(d);
     Tasks.closeMap();
     const again=first && e.timeStamp-first.time<400 &&
       Math.hypot(first.x-d.start.x,first.y-d.start.y)<24;
@@ -1116,13 +1222,37 @@ const CanvasStage = (() => {
     button.id='mapFocus';
     button.textContent='これを中心にする';
     button.onclick=()=>centreOn(session.selected);
-    viewport.append(button);
+    handle=document.createElement('div');
+    handle.id='lineHandle';
+    handle.title='線を引く';
+    erase=document.createElement('button');
+    erase.id='eraseLine';
+    erase.hidden=true;
+    erase.textContent='線を消す';
+    erase.onclick=()=>{
+      if (!selectedWire) return;
+      const {a,b}=selectedWire;
+      clearWire();
+      changeLine(a,b,true);
+    };
+    viewport.append(button,handle,erase);
+    window.addEventListener('pointerdown',e=>{
+      if (!erase.contains(e.target)) clearWire();
+      if (drag?.drawing && e.pointerId!==drag.id &&
+          (!viewport.contains(e.target) || button.contains(e.target))) abortGesture();
+    },true);
     document.addEventListener('keydown',keydown);
     new ResizeObserver(()=>{ if (view) positionButton(); }).observe(viewport);
     window.addEventListener('keydown',e=>{
-      if (!drag?.node) return;
+      if (selectedWire && ['Escape','Delete','Backspace'].includes(e.key)) {
+        if (e.key==='Escape') clearWire();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (!drag?.node && !drag?.drawing) return;
       if (e.key==='Escape') { e.preventDefault(); e.stopImmediatePropagation(); abortGesture(); }
-      else if (drag.ghost) { e.preventDefault(); e.stopImmediatePropagation(); }
+      else if (drag.ghost || drag.drawing) { e.preventDefault(); e.stopImmediatePropagation(); }
     },true);
     for (const event of ['pagehide','blur','hashchange']) window.addEventListener(event,abortGesture);
     document.addEventListener('visibilitychange',()=>{ if (document.hidden) abortGesture(); });
@@ -1153,5 +1283,5 @@ const CanvasStage = (() => {
     view.y += shift(r.top, r.bottom, safeTop() + 8, Math.min(v.bottom, safeBottom(), sheetTop, bottom) - 8);
     apply(); remember();
   }
-  return {restoreMove,refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
+  return {restoreLine,restoreMove,refreshEdit,editor,finish,input,editKey,selected,editing:()=>edit, scheduleCards,mode,controls,draw,hide,busy,requestRender,releaseRender,choose,reveal,centreOn,select};
 })();
