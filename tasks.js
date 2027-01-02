@@ -496,8 +496,8 @@ const Tasks = (() => {
         if (value === today()) b.setAttribute('aria-current','date');
         grid.append(b);
       }
-      panel.replaceChildren(nav, grid, button('', '今日', '今日に設定', () => choose(today())),
-        button('', clearLabel, clearLabel, () => choose('')), button('', '閉じる', '閉じる', dismiss));
+      panel.replaceChildren(nav, grid, button('', '今日', clearLabel ? '今日に設定' : '今日を開く', () => choose(today())),
+        ...(clearLabel ? [button('', clearLabel, clearLabel, () => choose(''))] : []), button('', '閉じる', '閉じる', dismiss));
       reposition?.();
     }
     paintMonth();
