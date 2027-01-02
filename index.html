@@ -392,11 +392,11 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 #sideList.sorting{cursor:grabbing}
 /* Tasks share the outline scroll frame but have no editable rows. */
 #side #sideTasks{margin:8px 6px 0;padding:0 10px;min-height:44px;display:flex;align-items:center;justify-content:space-between;border-radius:8px;font-size:16px}
-#side #sideTasks[aria-current],#taskCalendar button[aria-pressed]{background:var(--current);color:var(--acc)}
+#side #sideTasks[aria-current],#taskCalendar button[aria-pressed],#dayPanel button[aria-pressed]{background:var(--current);color:var(--acc)}
 #taskCount{font-size:14px;font-variant-numeric:tabular-nums}
 #tasks{padding:6px 10px 12px;border-bottom:1px solid var(--line)}
 #viewBar[hidden]+#tasks{padding-bottom:calc(88px + env(safe-area-inset-bottom));border:0}
-:is(#tasks,#mapTasks) button,#taskCalendar button{background:none;border:0;color:var(--acc);font:inherit;min-height:40px;cursor:pointer;border-radius:7px;touch-action:pan-y}
+:is(#tasks,#mapTasks) button,:is(#taskCalendar,#dayPanel) button{background:none;border:0;color:var(--acc);font:inherit;min-height:40px;cursor:pointer;border-radius:7px;touch-action:pan-y}
 :is(#tasks,#mapTasks) .taskHead{font-weight:600}
 :is(#tasks,#mapTasks) h2{font-size:14px;color:var(--section);margin:10px 6px 2px}
 .taskLine{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--task-line)}
@@ -444,7 +444,11 @@ header #btnSide[hidden],#side[hidden],#sideShade[hidden],#side [hidden]{display:
 :is(#tasks,#mapTasks) .overdue h2,:is(#tasks,#mapTasks) .overdue .taskDate{color:var(--overdue)}
 #taskShade{position:absolute;inset:0;background:var(--calendar-shade);z-index:41}
 #taskCalendar{position:absolute;z-index:42;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--surface);width:min(336px,96vw);max-height:94%;overflow:auto;box-shadow:0 4px 32px var(--deep-shadow);border:1px solid var(--line);padding:8px;border-radius:12px;text-align:center}
-#taskCalendar button{min-width:40px;font-size:16px}
+:is(#taskCalendar,#dayPanel) button{min-width:40px;font-size:16px}
+#dayPanel{position:fixed;z-index:24;width:min(336px,calc(100vw - 16px));overflow:auto;background:var(--surface);box-shadow:0 4px 32px var(--deep-shadow);border:1px solid var(--line);padding:8px;text-align:center}
+/* The phone keeps its own date wheel; the Mac uses the calendar above. */
+#dayPick{display:none!important}
+@media(min-width:800px) and (pointer:fine){#dayCalendar{display:none!important}#dayPick:not([hidden]){display:grid!important}}
 .monthNav{display:flex;align-items:center;justify-content:space-between}
 .monthGrid{display:grid;grid-template-columns:repeat(7,1fr)}
 .monthGrid small{color:var(--sub)}
@@ -630,7 +634,7 @@ body>#outlineFrame>#list{min-height:96%;padding-inline:clamp(3px,1vw,16px)}
 .canvas-mode #viewBar{position:fixed;top:var(--head);left:var(--side);right:var(--panel,0px);pointer-events:none;z-index:5}
 .canvas-mode #crumbs{flex:0 1 auto;background:var(--surface);border-radius:999px;padding-inline:14px;pointer-events:auto}
 #cardTools{top:var(--clear);border-radius:26px;background:var(--surface)}
-#side,body #sideEditor,#cardWindow,#taskCalendar,#picker>div,#searchBox,#mapTasks,#statusMenu,#tagMenu,#cmd,#toast{border-radius:26px}
+#side,body #sideEditor,#cardWindow,#taskCalendar,#dayPanel,#picker>div,#searchBox,#mapTasks,#statusMenu,#tagMenu,#cmd,#toast{border-radius:26px}
 .side-dock #side{inset:12px auto 12px 12px;width:calc(var(--side) - 16px)}
 #cardSheet,#tb{border-radius:26px 26px 0 0}
 #memo{isolation:isolate;background:none;border-color:transparent;box-shadow:none}
@@ -707,7 +711,7 @@ body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
 #crumbs:not([hidden]){background:var(--face);border-radius:999px;padding-inline:12px}
 #cardGrid [data-color] .cardMeta{color:var(--fg)}
 #sync:not(:empty){background:var(--surface)}
-#sideList .go[aria-current],#side #sideTasks[aria-current],#cardTools [aria-pressed=true],#taskCalendar button[aria-pressed],#statusMenu [aria-pressed=true]{color:var(--ink)}
+#sideList .go[aria-current],#side #sideTasks[aria-current],#cardTools [aria-pressed=true],#taskCalendar button[aria-pressed],#dayPanel button[aria-pressed],#statusMenu [aria-pressed=true]{color:var(--ink)}
 #memoInput::placeholder{color:var(--sub)}
 #dayNav button:disabled,header button:disabled{opacity:1;color:var(--sub)}
 #dayNav button:disabled svg,header button:disabled svg{opacity:.65}
@@ -745,6 +749,7 @@ body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg>
 <input id="dayInput" type="date" aria-label="カレンダー" min="1900-01-01" max="2199-12-31">
 </label>
+<button type="button" id="dayPick" aria-label="カレンダー" title="カレンダー" aria-haspopup="dialog" aria-controls="dayPanel" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg></button>
 </div><div class="cluster" id="actions"><button id="viewSwitch" hidden><svg data-mode="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h13M10 12h10M13 19h7M3 5h.01M6 12h.01M9 19h.01"/></svg><svg data-mode="canvas" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6m6 0c4 0 1-7 6-7m-6 7c4 0 1 7 6 7"/><circle cx="12" cy="12" r="3"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="5" r="1"/><circle cx="21" cy="19" r="1"/></svg></button><button type="button" id="dayToday" hidden>今日</button><button id="rightSide" hidden aria-label="右サイドバー" aria-controls="sideEditor"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="3" width="18" height="14" rx="2"/><path d="M13 3v14"/></svg></button></div></header>
 <div class="scroll-frame" id="outlineFrame">
 <div id="viewBar" hidden>
@@ -813,6 +818,7 @@ body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
 <p id="sideEmpty">よく使う行を書いているときに、⌘メニューの「ピン留め」を選ぶと、ここに並びます。</p>
 <ul id="sideList"></ul>
 </aside>
+<div id="dayPanel" role="dialog" aria-label="開く日付の選択" hidden></div>
 <div id="taskShade" hidden></div>
 <div id="taskCalendar" role="dialog" aria-label="期日の選択" hidden></div>
 <div id="memo">
@@ -833,15 +839,15 @@ body>#outlineFrame:has(>#cards:not([hidden])){padding-top:0}
 </div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="canvas.js?v=51"></script>
-<script src="pins.js?v=51"></script>
-<script src="sheet.js?v=51"></script>
-<script src="tasks.js?v=51"></script>
-<script src="tags.js?v=51"></script>
-<script src="search.js?v=51"></script>
-<script src="memo.js?v=51"></script>
-<script src="status.js?v=51"></script>
-<script src="cards.js?v=51"></script>
-<script src="app.js?v=51"></script>
+<script src="canvas.js?v=52"></script>
+<script src="pins.js?v=52"></script>
+<script src="sheet.js?v=52"></script>
+<script src="tasks.js?v=52"></script>
+<script src="tags.js?v=52"></script>
+<script src="search.js?v=52"></script>
+<script src="memo.js?v=52"></script>
+<script src="status.js?v=52"></script>
+<script src="cards.js?v=52"></script>
+<script src="app.js?v=52"></script>
 </body>
 </html>

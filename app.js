@@ -373,7 +373,8 @@ function updateViewBar(canvasMode) {
   drawPageHeading(canvasMode, day);
   const current = today();
   dayToday.setAttribute('aria-pressed', String(day === current));
-  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = !day || signedOut;
+  dayBack.hidden = dayNext.hidden = $('#dayCalendar').hidden = $('#dayPick').hidden = !day || signedOut;
+  if (!day || signedOut) DayPanel.close();
   if (!day) return;
   const dates = new Set([current]);
   for (const it of items.values()) {
@@ -398,6 +399,51 @@ dayInput.addEventListener('change', () => {
   dayInput.blur();
   openDay(day);
 });
+// The browser places its own date popup and may cut it off at the window edge.
+// On the Mac the app's month calendar hangs from the button and stays inside.
+const DayPanel = (() => {
+  const pick = $('#dayPick'), panel = $('#dayPanel');
+  function place() {
+    const b = pick.getBoundingClientRect(), top = b.bottom + 10;
+    panel.style.top = top + 'px';
+    panel.style.maxHeight = Math.max(120, innerHeight - top - 8) + 'px';
+    panel.style.left = Math.max(8, Math.min(b.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + 'px';
+  }
+  function close(back) {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    pick.setAttribute('aria-expanded', 'false');
+    if (back) pick.focus();
+  }
+  function open() {
+    const day = dateFromId(root) || dateOf(items.get(root));
+    panel.hidden = false;
+    pick.setAttribute('aria-expanded', 'true');
+    Tasks.monthCalendar(panel, day, value => { close(); openDay(value); }, () => close(true), '', place);
+    panel.querySelector('.monthGrid [aria-pressed]')?.focus();
+  }
+  pick.onclick = () => panel.hidden ? open() : close(true);
+  panel.addEventListener('keydown', e => {
+    // Keys belong to the calendar, not to the card selected behind it.
+    e.stopPropagation();
+    const step = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const days = [...panel.querySelectorAll('.monthGrid button')], at = days.indexOf(document.activeElement);
+    days[at < 0 ? 0 : Math.max(0, Math.min(days.length - 1, at + step))].focus();
+  });
+  window.addEventListener('keydown', e => {
+    if (panel.hidden || e.key !== 'Escape' || e.isComposing) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    close(true);
+  }, true);
+  document.addEventListener('pointerdown', e => {
+    if (!panel.contains(e.target) && !pick.contains(e.target)) close();
+  }, true);
+  window.addEventListener('hashchange', () => close());
+  window.addEventListener('resize', () => { if (!panel.hidden) pick.offsetWidth ? place() : close(); });
+  return {close};
+})();
 let focusId = null, focusOff = 0;
 // A canvas title uses the outline draft until the first non-empty input.
 // Keep subsequent keystrokes in the same undo step while this editor is open.
