@@ -560,7 +560,7 @@ const CanvasStage = (() => {
   }
   function chooseWire(d) {
     first=null;
-    selectedWire={...d.wire,session};
+    selectedWire={...d.wire,session,start:d.start};
     selectedWire.path.classList.add('chosen');
     erase.style.left=clamp(d.start.x-52,4,viewport.clientWidth-112)+'px';
     erase.style.top=clamp(d.start.y-52,safeTop(),safeBottom()-46)+'px';
@@ -711,9 +711,15 @@ const CanvasStage = (() => {
       remember();
     }
     anchor=null;
+    // Saving and syncing redraw the map: keep a chosen line that is still there.
+    const chosen=selectedWire?.session===session && selectedWire, selected=session.selected;
     drawLines();
+    const hit=chosen && [...layer.querySelectorAll('.wire-hit')].find(({wire:w})=>
+      w.a===chosen.a && w.b===chosen.b || w.a===chosen.b && w.b===chosen.a);
+    if (hit) session.selected=selected;
     select(session.selected);
     apply();
+    if (hit) chooseWire({wire:hit.wire,start:chosen.start});
   }
   function select(id) {
     session.selected=id;
@@ -1098,7 +1104,6 @@ const CanvasStage = (() => {
     drag={id:e.pointerId,start:p,x:view.x,y:view.y,item:card?.dataset.id,
       fold:!!e.target.closest('.fold'),target:link?.dataset.target,check};
     if (handle.contains(e.target)) {
-      first=null;
       drag.item=session.selected;
       drag.drawing=true;
       return;
@@ -1146,6 +1151,9 @@ const CanvasStage = (() => {
     const target=d?.drawing && !cancelled && d.moved && lineTarget(d,point(e));
     cleanup(d);
     if (d?.drawing) {
+      // The dot covers part of its card: a plain press there still counts as the card.
+      if (!cancelled && !d.moved) tap(d,e);
+      else first=null;
       if (target) changeLine(d.item,target,false);
       remember();
     } else if (d?.ghost) {

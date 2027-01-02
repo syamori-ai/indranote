@@ -311,6 +311,7 @@ header button:disabled,#viewBar button:disabled{opacity:.45}
 .wire.chosen{stroke-width:3}
 #lineHandle{position:absolute;width:42px;height:32px;transform:translate(-50%,-10px);cursor:crosshair;touch-action:none}
 #lineHandle::before{content:"";position:absolute;inset:3px 14px 15px;border-radius:50%;background:var(--acc);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--acc)}
+body:has(#canvas.drawing) #cardSheet{opacity:0;pointer-events:none}
 #canvas:is(.tiny,.moving-card,.drawing) #lineHandle,#canvas.drawing #mapFocus{display:none}
 .canvas-card.line-target{outline:3px solid var(--acc);outline-offset:1px;box-shadow:0 0 12px var(--acc)}
 #eraseLine{position:absolute;width:104px;height:42px;background:var(--raised);color:var(--acc);border:1px solid var(--acc);border-radius:21px}
